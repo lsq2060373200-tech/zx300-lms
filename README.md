@@ -95,7 +95,7 @@ sh scripts/build.sh
 
 - `lms-player`：264,768 字节，SHA-256 `b2427f5f2fca25d41dae28d3918c32c28ea58dc01bd9c0e5e1b900d6a5870050`
 - `libzx300_player_bridge.so`：821,704 字节，SHA-256 `773e988f5a89fb891b5dec1ee16db0e900298289e4a0b323c1afeabef7ba8323`
-- `sony-cloud-body.js`：613,830 字节，SHA-256 `831f9a64594095281209549dca91099ea79648fe3d1fca55d101bd2d4beb274f`（不在本仓库；由 Remix `b77fae4` 宿主 + 本仓库 QML 构建）
+- `sony-cloud-body.js`：613,325 字节，SHA-256 `fc3e8df5f82cc70be9cee5f0425abb27a78e9204a37ce293d03497982c2f7919`（不在本仓库；由 Remix `b77fae4` 宿主 + 本仓库 QML 构建）
 
 ## 安装
 

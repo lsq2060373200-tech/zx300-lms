@@ -13,7 +13,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
-#include <dirent.h>
 #include <fcntl.h>
 #include <linux/input.h>
 #include <netdb.h>
@@ -486,9 +485,10 @@ static void lms_volume_key(int code) {
     logf_("hardware volume %s %d -> %d", code == KEY_VOLUMEUP ? "up" : "down", v, target);
 }
 
-// Physical side buttons arrive on the WMPORT input device as standard media
-// keys.  The stock app's own play-state changes are blocked by the bridge while
-// LMS owns the engine, so forward these keys to LMS explicitly.
+// Physical side buttons arrive on icx_key (WMPORT for headset remotes).  While
+// LMS owns the engine lms-player grabs both devices and handles every key
+// locally; these media keys are forwarded to LMS explicitly instead of letting
+// the stock player react as well.
 static long long g_last_key_ms[3] = {0, 0, 0};
 static long long lms_monotonic_ms() {
     struct timespec ts {};

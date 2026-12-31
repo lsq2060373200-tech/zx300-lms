@@ -120,7 +120,6 @@ Rectangle {
  property var libraryAlbums:[]
  property var allAlbums:[]
  property var allPlaylists:[]
- property int allAlbumTotal:0
  property bool allLoading:false
  property bool uiStatusBusy:false
  property int lmsReqId:1
@@ -681,7 +680,6 @@ Rectangle {
  function closePlayer(){entry.queueOpen=false;entry.playerOpen=false;entry.libraryOpen=true;if(entry.playerReturnArtist){entry.artistOpen=true;entry.playerReturnArtist=false;}}
  function closeQueue(){entry.queueOpen=false;entry.playerOpen=true;}
  function closeAll(){entry.allOpen=false;entry.libraryOpen=true;entry.pollUiStatus();}
- function closePlayerOrQueue(){if(entry.queueOpen)entry.closeQueue();else entry.closePlayer();}
  function pollUiStatus(){
   if(!entry.pageOpen||!entry.uiOpen()||entry.uiStatusBusy)return;
   entry.uiStatusBusy=true;
@@ -748,15 +746,7 @@ Rectangle {
   v=Math.max(0,Math.min(120,Math.round(v)));entry.lmsVolume=v;entry.volumePending=v;volumeSendTimer.restart();
  }
  function setVolumeFromX(x,w){if(w>0)entry.setVolumeValue(x/w*120);}
- function volumeFromX(x,w){if(w>0)entry.setVolumeValue(x/w*120);}
  function volumeRelease(){entry.volumeDragging=false;if(entry.volumePending>=0){volumeSendTimer.stop();entry.sendVolume();}}
- function statusText(){
-  if(entry.statusState==="playing")return "正在播放";
-  if(entry.statusState==="paused")return "已暂停";
-  if(entry.statusState==="connected")return "LMS 已连接";
-  if(entry.statusState==="stopped")return "已停止";
-  return "等待 LMS 连接";
- }
  function readStatus(){
   if(!entry.pageOpen)return;
   var xhr=new XMLHttpRequest(),epoch=requestEpoch;
