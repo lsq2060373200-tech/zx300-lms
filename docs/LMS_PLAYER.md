@@ -26,6 +26,8 @@ LMS :3483 ── SlimProto 控制 ──> lms-player
 - 状态显示读取 `/tmp/lms-player.status`：`state`、`server`、`battery`、`screen` 由 lms-player 维护；QML 每秒读取一次，右上角显示电池，无头主页与全部 LMS UI 共用。电池变化大跳变直接对齐，小变化平滑；`screen=0` 时页面锁电并停止轮询/重绘。
 - 播放页顶部规格标签读取 LMS `status` 的 `o`(type)/`r`(bitrate)/`T`(samplerate)/`I`(samplesize)：PCM 显示 `格式 采样率/位深 码率`，采样率≥44.1kHz 且位深≥24bit 为金色；DSF/DFF/DSD 始终金色且不显示码率。标签是顶部左侧纯文字，与电池同高。
 - 播放页上一首/播放暂停/下一首与曲库迷你栏使用 Canvas 图标；按下立即乐观切换播放状态，1200ms 内不被旧轮询回写；进度 250ms 本地平滑推进，轮询只在暂停/切歌/偏移>2s 时纠偏。
+- 封面缩略图分两档共享：专辑卡片/网格与专辑详情 `cover_132x132`，搜索/歌单/曲目/队列/迷你播放器 `cover_68x68`；播放页 `cover_400x400` 不缓存（`Image.cache:false`），避免大封面长时间占用共享缓存。
+- 点击右上角“返回”关闭 LMS 页面时，如 LMS 正在播放或暂停，QML 向 LMS 发送 `stop`；lms-player 收到 `strm q/f` 后 `close_stream(true)` → bridge `RESTORE`，释放 Sony PCM；这样网易云 open 的 `audio_idle()`（所有 PCM 为 closed）可通过。队列保留，重新进入需重新播放。
 
 ## 格式与能力
 
@@ -75,7 +77,7 @@ LMS 入口 QML `qml/SonyLmsEntry.qml` 需注入到 `sony-cloud-body.js`；`sony-
 
 - `/system/vendor/rockbox-zx300/network/lms-player`（266,032 字节，SHA-256 `ce64398caa07eb40d7e6a0ac88da9d0f5aa37222dbb2b0d24375f7de07798a70`）
 - `/system/vendor/rockbox-zx300/libzx300_player_bridge.so`（821,848 字节，SHA-256 `13e1b7446e6e8a8d0e46e71effabf87a31d42bbee59c34a26d63c8d31b22f0ed`；`TAKEOVER <url> format=<ext> [start=<ms>] [source=lms|cloud]`；三份 FX 档案）
-- `/system/vendor/rockbox-zx300/sony-cloud-body.js`（由 Remix `b77fae4` 宿主 + 当前 `qml/SonyLmsEntry.qml` 构建，含入口/设置页/音效/WiFi；本仓库不安装，SHA-256 `d5136713a00e44d958f8abce1296b0bd795736546ab58e2fcca82a23688b406b`）
+- `/system/vendor/rockbox-zx300/sony-cloud-body.js`（由 Remix `b77fae4` 宿主 + 当前 `qml/SonyLmsEntry.qml` 构建，含入口/设置页/音效/WiFi；本仓库不安装，SHA-256 `18da8ca80aad0a4394853e10141121f02ae772b638b14f0bc047e2877262b019`）
 - `/system/vendor/rockbox-zx300/sony-cloud-entry.sh`（Remix 基础件；本仓库不安装，参考 SHA-256 `94f5ae3fe4c8dd55b7d6b5de8f8bd1fd31b6504c146cff35d728b6d17d9c6e52`）
 
 拆分前由 `sony-cloud-entry.sh` 在 QML 注入时启动 `lms-player`；Remix `31ea769` 之后该启动块已移除。adapter 只连接 LMS 地址/端口，不主动请求 WiFi。页面关闭后 WiFi 断开，adapter 继续等待下一次连接。

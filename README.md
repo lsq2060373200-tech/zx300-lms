@@ -49,7 +49,7 @@ scripts/build.sh                 构建脚本（adapter + bridge + bridge-ctl）
 - 随机专辑、最近更新、播放列表、专辑；专辑在曲库中以缩略图展示，点专辑进入专辑详情（含曲目列表、播放全部、单曲点播）。
 - 最近更新页只取最新 200 张；**最近更新/全部专辑按一行 3 个、共 4 行、每页 12 张**（最近 17 页、全部专辑 142 页）；播放列表和搜索结果仍每页 10 条；均带上一页/下一页和 ±10 页翻页。
 - 曲尾协议：自然结束时 `lms-player` 先发 `STMd` 再发 `STMu`。`STMd` 只表示解码器 ready，`STMu` 才是当前曲正常结束；只发 `STMd` 时 LMS 会继续把已结束曲目当作 playing，RandomPlay 的 DSTM Song Mix 占位 `randomplay://track` 到尾不展开。补 `STMu` 后 Song Mix 自动展开，普通队列自然切歌也已验证。随后修复了新曲 TAKEOVER 后 bridge 仍短暂返回上一首 `cur==dur` 导致的连跳两首：接管成功时记录旧末端值，在 bridge 上报新位置前不判定曲尾；`STMd`+`STMu` 保持不变（Song Mix 展开依赖它）。
-- 封面使用 LMS 自带的缩放接口 `cover_<size>x<size>.jpg` 获取展示所需最小尺寸：专辑卡片/网格 126、专辑详情封面 132、搜索结果 68、歌单/曲目/队列 64、迷你播放器 56、播放页 400；不再下载原图。封面不做跨尺寸去重（统一拉到 400 会让缩略图多解码约 10 倍并占更多图片缓存）；同尺寸重复 URL 仍由 Qt 图片缓存复用。`LmsCover` 在 `Image.Loading` 时显示占位遮罩，失败按 1s/3s/6s 自动重试 3 次，仍失败显示 ↻；无持久化缓存。
+- 封面使用 LMS 自带的缩放接口 `cover_<size>x<size>.jpg`，并合并为两档共享缩略图：专辑卡片/网格、专辑详情共用 `cover_132x132`；搜索结果、歌单/曲目/队列、迷你播放器共用 `cover_68x68`；播放页使用 `cover_400x400` 且 `Image.cache:false`。缩略图仍由 Qt 图片缓存复用，不再下载原图，也不做 400px 跨尺寸去重。`LmsCover` 在 `Image.Loading` 时显示占位遮罩，失败按 1s/3s/6s 自动重试 3 次，仍失败显示 ↻；无持久化缓存。
 - 卡片和列表文字同步放大：专辑卡片标题/艺术家 16/13，歌单与搜索行标题 20/19、副标题 14，曲库各分区标题 19，列表行高相应增加。
 - 播放页使用 400px 封面，上一首/播放暂停/下一首为 Canvas 图标（网易云造型），模式/队列仍为按钮；音量条贴底；歌词移到封面上，以半透明深色层显示并保留同步高亮；点封面切换显示/隐藏，默认隐藏（每次进入 LMS 页面重置）。歌词请求带 `timestamps:1`（要求 LMS 返回带时间戳歌词；本机 Daphile 的 MusicArtistInfo 插件可返回带时间戳 LRC）。
 - 最近更新/全部专辑/搜索的分页页码可点击；点击后弹出数字键盘，输入页码跳转（超出页数会夹到最后一页）。播放列表仍 10 条/页。
@@ -57,6 +57,7 @@ scripts/build.sh                 构建脚本（adapter + bridge + bridge-ctl）
 - 无头主页也保留音量条。
 - 搜索模式：专辑 / 艺术家 / 单曲三个分类，每页 10 条；专辑结果进入专辑详情，艺术家进入艺术家页（专辑 + 单曲），单曲直接播放。设备没有系统输入法，搜索键盘内置拼音候选表和英文模式；拼音候选表基于当前曲库汉字生成（当前库外的生僻字可能不在候选表），目前没有假名/其他文字的专用输入键盘。
 - 页面返回按钮已下移到 y=40，以避开顶部在 ADB 合成触摸下不响应的区域。
+- 退出 LMS 页释放播放器：点击右上角“返回”关闭页面时，若 LMS 正在播放或暂停，QML 向 LMS 发送 `stop`；`lms-player` 收到 `strm q/f` 后 `close_stream(true)` → bridge `RESTORE`，释放 Sony PlayerService/PCM；同时按原逻辑断开 WiFi。这样网易云 `/open` 的 `audio_idle()` 检查可通过。重新进入 LMS 需重新播放，队列保留。
 
 ## 电池显示与省电（2027-01-01）
 
@@ -77,7 +78,7 @@ scripts/build.sh                 构建脚本（adapter + bridge + bridge-ctl）
 
 ## 与 ZX300 Remix 的关系
 
-**ZX300 Remix 主仓库自 2026-12-31 的 `31ea769` 起已移除 LMS 代码和入口**（`lms-player`、`SonyLmsEntry.qml`、`docs/LMS_PLAYER.md`、`sony-cloud-entry.sh` 启动块、QML 构建注入、bridge 的 `format=<ext>` 支持）。本仓库是 LMS 代码的独立归属。当前设备仍保留 LMS 安装，且 `sony-cloud-body.js` 已更新为 Remix `b77fae4` 宿主 + 本仓库当前 QML 的构建结果（SHA-256 `d5136713a00e44d958f8abce1296b0bd795736546ab58e2fcca82a23688b406b`），其中包含本仓库最新设置页/音效/WiFi/曲库代码。
+**ZX300 Remix 主仓库自 2026-12-31 的 `31ea769` 起已移除 LMS 代码和入口**（`lms-player`、`SonyLmsEntry.qml`、`docs/LMS_PLAYER.md`、`sony-cloud-entry.sh` 启动块、QML 构建注入、bridge 的 `format=<ext>` 支持）。本仓库是 LMS 代码的独立归属。当前设备仍保留 LMS 安装，且 `sony-cloud-body.js` 已更新为 Remix `b77fae4` 宿主 + 本仓库当前 QML 的构建结果（SHA-256 `18da8ca80aad0a4394853e10141121f02ae772b638b14f0bc047e2877262b019`），其中包含本仓库最新设置页/音效/WiFi/曲库代码。
 
 本仓库不重新实现 Remix 基础，设备上仍需要有：
 
@@ -114,7 +115,7 @@ sh scripts/build.sh
 
 - `lms-player`：266,032 字节，SHA-256 `ce64398caa07eb40d7e6a0ac88da9d0f5aa37222dbb2b0d24375f7de07798a70`
 - `libzx300_player_bridge.so`：821,848 字节，SHA-256 `13e1b7446e6e8a8d0e46e71effabf87a31d42bbee59c34a26d63c8d31b22f0ed`
-- `sony-cloud-body.js`：624,397 字节，SHA-256 `d5136713a00e44d958f8abce1296b0bd795736546ab58e2fcca82a23688b406b`（不在本仓库；由 Remix `b77fae4` 宿主 + 本仓库 QML 构建）
+- `sony-cloud-body.js`：624,421 字节，SHA-256 `18da8ca80aad0a4394853e10141121f02ae772b638b14f0bc047e2877262b019`（不在本仓库；由 Remix `b77fae4` 宿主 + 本仓库 QML 构建）
 
 ## 安装
 

@@ -870,6 +870,7 @@ Rectangle {
  }
  function closePage(){
   if(!entry.pageOpen)return;
+  if(entry.statusState==="playing"||entry.statusState==="paused")entry.lmsRpc(entry.lmsMac,["stop"],function(){});
   entry.wifiOff();
   entry.closeWifiPage();entry.fxPageOpen=false;entry.libraryOpen=false;entry.allOpen=false;entry.playerOpen=false;entry.queueOpen=false;entry.albumOpen=false;entry.albumReturn="";entry.playerReturnArtist=false;entry.searchOpen=false;entry.searchInputOpen=false;entry.artistOpen=false;entry.volumeDragging=false;entry.volumePending=-1;entry.seekDragging=false;entry.pageJumpOpen=false;entry.pageJumpValue="";
   entry.pageOpen=false;entry.requestEpoch++;entry.wifiPending=false;entry.screenOn=true;entry.screenKnown=false;entry.wifiIdleOff=false;entry.wifiIdleSince=0;entry.queuePollAt=0;
@@ -1181,7 +1182,7 @@ Rectangle {
           }
           Loader {x:5;y:0;width:126;height:126;sourceComponent:lmsCover
            property string coverId:modelData.artwork_track_id||modelData.id
-           onLoaded:if(item){item.coverSize=width;item.artworkId=coverId}
+           onLoaded:if(item){item.artworkId=coverId}
            onCoverIdChanged:if(item)item.artworkId=coverId
           }
           Text {x:0;y:130;width:136;height:18;text:modelData.album;color:"#eaeef3";font.pixelSize:16;elide:Text.ElideRight}
@@ -1211,7 +1212,7 @@ Rectangle {
           }
           Loader {x:5;y:0;width:126;height:126;sourceComponent:lmsCover
            property string coverId:modelData.artwork_track_id||modelData.id
-           onLoaded:if(item){item.coverSize=width;item.artworkId=coverId}
+           onLoaded:if(item){item.artworkId=coverId}
            onCoverIdChanged:if(item)item.artworkId=coverId
           }
           Text {x:0;y:130;width:136;height:18;text:modelData.album;color:"#eaeef3";font.pixelSize:16;elide:Text.ElideRight}
@@ -1238,7 +1239,7 @@ Rectangle {
          }
          Loader {x:8;y:9;width:64;height:64;sourceComponent:lmsCover
           property string coverId:artId||modelData.artwork_track_id||modelData.id
-          onLoaded:if(item){item.coverSize=width;item.artworkId=coverId}
+          onLoaded:if(item){item.artworkId=coverId}
           onCoverIdChanged:if(item)item.artworkId=coverId
          }
          Text {x:80;y:10;width:310;text:modelData.playlist;color:"#eaeef3";font.pixelSize:20;elide:Text.ElideRight}
@@ -1264,7 +1265,7 @@ Rectangle {
           }
           Loader {x:5;y:0;width:126;height:126;sourceComponent:lmsCover
            property string coverId:modelData.artwork_track_id||modelData.id
-           onLoaded:if(item){item.coverSize=width;item.artworkId=coverId}
+           onLoaded:if(item){item.artworkId=coverId}
            onCoverIdChanged:if(item)item.artworkId=coverId
           }
           Text {x:0;y:130;width:136;height:18;text:modelData.album;color:"#eaeef3";font.pixelSize:16;elide:Text.ElideRight}
@@ -1285,7 +1286,7 @@ Rectangle {
      }
      Loader {x:16;y:10;width:56;height:56;sourceComponent:lmsCover
       property string coverId:entry.lmsArtwork
-      onLoaded:if(item){item.coverSize=width;item.artworkId=coverId}
+      onLoaded:if(item){item.artworkId=coverId}
       onCoverIdChanged:if(item)item.artworkId=coverId
      }
      Text {x:82;y:8;width:parent.width-232;text:entry.lmsTitle||"还没有播放";color:"#eaeef3";font.pixelSize:18;elide:Text.ElideRight}
@@ -1318,7 +1319,7 @@ Rectangle {
       }
       Loader {x:7;y:0;width:126;height:126;sourceComponent:lmsCover
        property string coverId:modelData.artwork_track_id||modelData.id
-       onLoaded:if(item){item.coverSize=width;item.artworkId=coverId}
+       onLoaded:if(item){item.artworkId=coverId}
        onCoverIdChanged:if(item)item.artworkId=coverId
       }
       Text {x:0;y:128;width:140;height:18;text:modelData.album;color:"#eaeef3";font.pixelSize:16;elide:Text.ElideRight}
@@ -1335,7 +1336,7 @@ Rectangle {
       }
       Loader {x:8;y:9;width:64;height:64;sourceComponent:lmsCover
        property string coverId:artId||modelData.artwork_track_id||modelData.id
-       onLoaded:if(item){item.coverSize=width;item.artworkId=coverId}
+       onLoaded:if(item){item.artworkId=coverId}
        onCoverIdChanged:if(item)item.artworkId=coverId
       }
       Text {x:80;y:10;width:310;text:modelData.playlist;color:"#eaeef3";font.pixelSize:20;elide:Text.ElideRight}
@@ -1411,7 +1412,7 @@ Rectangle {
       }
       Loader {visible:entry.searchMode!=="artists";active:entry.searchMode!=="artists";x:8;y:9;width:68;height:68;sourceComponent:lmsCover
        property string coverId:modelData.artwork_track_id||modelData.id
-       onLoaded:if(item){item.coverSize=width;item.artworkId=coverId}
+       onLoaded:if(item){item.artworkId=coverId}
        onCoverIdChanged:if(item)item.artworkId=coverId
       }
       Text {x:84;y:12;width:332;text:entry.searchMode==="albums"?modelData.album:(entry.searchMode==="artists"?modelData.artist:modelData.title);color:"#eaeef3";font.pixelSize:20;elide:Text.ElideRight}
@@ -1545,7 +1546,7 @@ Rectangle {
           }
           Loader {x:5;y:0;width:126;height:126;sourceComponent:lmsCover
            property string coverId:modelData.artwork_track_id||modelData.id
-           onLoaded:if(item){item.coverSize=width;item.artworkId=coverId}
+           onLoaded:if(item){item.artworkId=coverId}
            onCoverIdChanged:if(item)item.artworkId=coverId
           }
           Text {x:0;y:130;width:136;height:18;text:modelData.album;color:"#eaeef3";font.pixelSize:16;elide:Text.ElideRight}
@@ -1563,7 +1564,7 @@ Rectangle {
         }
         Loader {x:8;y:8;width:64;height:64;sourceComponent:lmsCover
          property string coverId:modelData.artwork_track_id||modelData.id
-         onLoaded:if(item){item.coverSize=width;item.artworkId=coverId}
+         onLoaded:if(item){item.artworkId=coverId}
          onCoverIdChanged:if(item)item.artworkId=coverId
         }
         Text {x:80;y:10;width:300;text:modelData.title;color:"#eaeef3";font.pixelSize:19;elide:Text.ElideRight}
@@ -1591,7 +1592,7 @@ Rectangle {
     }
     Loader {x:24;y:112;width:132;height:132;sourceComponent:lmsCover
      property string coverId:entry.albumArtwork
-     onLoaded:if(item){item.coverSize=width;item.artworkId=coverId}
+     onLoaded:if(item){item.artworkId=coverId}
      onCoverIdChanged:if(item)item.artworkId=coverId
     }
     Text {x:172;y:112;width:284;height:56;text:entry.albumTitle;color:"#eaeef3";font.pixelSize:24;font.bold:true;wrapMode:Text.Wrap;elide:Text.ElideRight}
@@ -1608,7 +1609,7 @@ Rectangle {
       }
       Loader {x:8;y:8;width:64;height:64;sourceComponent:lmsCover
        property string coverId:entry.albumArtwork||modelData.artwork_track_id||modelData.id
-       onLoaded:if(item){item.coverSize=width;item.artworkId=coverId}
+       onLoaded:if(item){item.artworkId=coverId}
        onCoverIdChanged:if(item)item.artworkId=coverId
       }
       Text {x:80;y:10;width:290;text:modelData.title;color:"#eaeef3";font.pixelSize:19;elide:Text.ElideRight}
@@ -1637,7 +1638,7 @@ Rectangle {
     }
     Loader {x:40;y:104;width:400;height:400;sourceComponent:lmsCover
      property string coverId:entry.lmsArtwork
-     onLoaded:if(item){item.coverSize=width;item.artworkId=coverId}
+     onLoaded:if(item){item.artworkId=coverId}
      onCoverIdChanged:if(item)item.artworkId=coverId
     }
     Rectangle {id:coverLyricsPanel;objectName:"LmsCoverLyricsPanel";x:40;y:104;width:400;height:400;radius:18;color:"#b30b0f14";visible:entry.lyricsOnCover;z:10;clip:true
@@ -1713,7 +1714,7 @@ Rectangle {
       Rectangle {x:8;y:8;width:64;height:64;radius:8;color:"#222b34";Text {anchors.centerIn:parent;text:"♪";color:"#3a4652";font.pixelSize:30}}
       Loader {x:8;y:8;width:64;height:64;sourceComponent:lmsCover
        property string coverId:modelData.artwork_track_id||modelData.id
-       onLoaded:if(item){item.coverSize=width;item.artworkId=coverId}
+       onLoaded:if(item){item.artworkId=coverId}
        onCoverIdChanged:if(item)item.artworkId=coverId
       }
       Text {x:80;y:10;width:300;text:modelData.title;color:"#eaeef3";font.pixelSize:19;elide:Text.ElideRight}
@@ -1766,13 +1767,14 @@ Rectangle {
    Component {id:lmsCover
     Item {id:coverRoot
      property string artworkId:""
-     property int coverSize:0
+     // Shared cover URLs for cache reuse: 132 for album cards/detail, 68 for lists/mini; 400 player art is not cached.
+     readonly property int requestSize: width<=68?68:(width<=132?132:width)
      property int attempts:0
      property bool failed:false
      Image {id:coverImage;anchors.fill:parent
-      source:coverRoot.artworkId.length&&coverRoot.coverSize>0?entry.coverUrl(coverRoot.artworkId,coverRoot.coverSize)+(coverRoot.attempts>0?"?retry="+coverRoot.attempts:""):""
-      sourceSize.width:coverRoot.coverSize;sourceSize.height:coverRoot.coverSize
-      fillMode:Image.PreserveAspectCrop;asynchronous:true;cache:true
+      source:coverRoot.artworkId.length&&coverRoot.requestSize>0?entry.coverUrl(coverRoot.artworkId,coverRoot.requestSize)+(coverRoot.attempts>0?"?retry="+coverRoot.attempts:""):""
+      sourceSize.width:coverRoot.requestSize;sourceSize.height:coverRoot.requestSize
+      fillMode:Image.PreserveAspectCrop;asynchronous:true;cache:coverRoot.requestSize<400
       onStatusChanged:{
        if(status===Image.Ready){coverRoot.failed=false;coverRetry.stop();}
        else if(status===Image.Error){
