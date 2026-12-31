@@ -69,14 +69,14 @@ scripts/build.sh                 构建脚本（adapter + bridge + bridge-ctl）
 
 - 顶部电池图标由 y=2 下移到 y=10，避开屏幕边缘。
 - 播放页的上一首、播放/暂停、下一首改为 Canvas 图标（造型参考网易云：三角+竖条、双竖条、三角），播放页保留圆形按钮；曲库底部迷你播放栏的播放/暂停和下一首也使用同一套图标。
-- 播放页顶部左侧增加音频规格标签（与右上角电池同高）：LMS `status` 使用 `tags:o`（`type`）、`tags:r`（`bitrate`）、`tags:T`（`samplerate`）和 `tags:I`（`samplesize`），显示 `格式/采样率/位深/码率`，例如 `FLAC/96kHz/24bit/2855 kbps VBR`；无数据时隐藏。采样率≥44.1kHz 且位深≥24bit 时文字/描边为金色，否则白色。
+- 播放页顶部左侧增加纯文字音频规格标签（与右上角电池同高，无底色/描边）：LMS `status` 使用 `tags:o`（`type`）、`tags:r`（`bitrate`）、`tags:T`（`samplerate`）和 `tags:I`（`samplesize`），显示 `格式 采样率/位深 码率`，例如 `FLAC 48kHz/24bit 1850 kbps VBR`；无数据时隐藏。采样率≥44.1kHz 且位深≥24bit 时文字为金色，否则白色。
 - 播放页按键整体下移 16px（中央 608→624、上一首/下一首 618→634、模式/队列 630→646），透明命中区同步下移，和进度条/时间行拉开间距；仍不遮挡底部音量条。
 - 播放/暂停按下后图标立即切换：先本地乐观更新，再发 LMS 命令；命令确认前和 1200ms 保护窗口内忽略轮询回写，失败则恢复原状态。实测点击后 0.25s 截图已切换，2s 后不回弹。
 - 进度数字改为 250ms 本地平滑推进，不依赖歌词是否存在；LMS 轮询只在暂停、切歌或偏移超过 2 秒时纠偏，避免每秒回写造成数字倒退/跳变。连续帧实测 1:04→1:04→1:05→1:05。
 
 ## 与 ZX300 Remix 的关系
 
-**ZX300 Remix 主仓库自 2026-12-31 的 `31ea769` 起已移除 LMS 代码和入口**（`lms-player`、`SonyLmsEntry.qml`、`docs/LMS_PLAYER.md`、`sony-cloud-entry.sh` 启动块、QML 构建注入、bridge 的 `format=<ext>` 支持）。本仓库是 LMS 代码的独立归属。当前设备仍保留 LMS 安装，且 `sony-cloud-body.js` 已更新为 Remix `b77fae4` 宿主 + 本仓库当前 QML 的构建结果（SHA-256 `81bd6d63c8409ed64ac897bf2e790c285860083b1ce1fdf5018d0abfc7a6a90a`），其中包含本仓库最新设置页/音效/WiFi/曲库代码。
+**ZX300 Remix 主仓库自 2026-12-31 的 `31ea769` 起已移除 LMS 代码和入口**（`lms-player`、`SonyLmsEntry.qml`、`docs/LMS_PLAYER.md`、`sony-cloud-entry.sh` 启动块、QML 构建注入、bridge 的 `format=<ext>` 支持）。本仓库是 LMS 代码的独立归属。当前设备仍保留 LMS 安装，且 `sony-cloud-body.js` 已更新为 Remix `b77fae4` 宿主 + 本仓库当前 QML 的构建结果（SHA-256 `57b67a262686352eabccbf61802a272c7ec844b0411f04c7515a3c79d1443b8c`），其中包含本仓库最新设置页/音效/WiFi/曲库代码。
 
 本仓库不重新实现 Remix 基础，设备上仍需要有：
 

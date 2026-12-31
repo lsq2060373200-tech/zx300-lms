@@ -487,12 +487,12 @@ Rectangle {
   v=parseFloat(v);return isFinite(v)&&v>0?Math.round(v)+"bit":"";
  }
  function audioBadgeText(){
-  var parts=[];
-  if(entry.lmsFormat)parts.push(entry.lmsFormat);
-  if(entry.lmsSampleRate)parts.push(entry.lmsSampleRate);
-  if(entry.lmsSampleSize)parts.push(entry.lmsSampleSize);
-  if(entry.lmsBitrate)parts.push(entry.lmsBitrate);
-  return parts.join("/");
+  var s="";
+  if(entry.lmsFormat)s=entry.lmsFormat;
+  var resolution=(entry.lmsSampleRate&&entry.lmsSampleSize)?entry.lmsSampleRate+"/"+entry.lmsSampleSize:(entry.lmsSampleRate||entry.lmsSampleSize);
+  if(resolution)s+=(s?" ":"")+resolution;
+  if(entry.lmsBitrate)s+=(s?" ":"")+entry.lmsBitrate;
+  return s;
  }
  function lmsRpc(player,params,cb){
   var xhr=new XMLHttpRequest(),finished=false;
@@ -1632,10 +1632,7 @@ Rectangle {
       MouseArea {id:playerBackHit;anchors.fill:parent;onClicked:entry.closePlayer()}
      }
     }
-    Rectangle {objectName:"LmsFormatBadge";x:24;y:10;height:18;radius:9;color:"#cc0b0f14";border.width:1;border.color:entry.lmsHiRes?"#88cabd7c":"#44ffffff";z:30;visible:entry.lmsAudioBadge!==""
-     width:formatBadgeText.implicitWidth+24
-     Text {id:formatBadgeText;anchors.centerIn:parent;text:entry.lmsAudioBadge;color:entry.lmsHiRes?"#cabd7c":"#eaeef3";font.pixelSize:13;font.bold:true}
-    }
+    Text {id:formatBadgeText;objectName:"LmsFormatBadge";x:24;y:10;height:18;verticalAlignment:Text.AlignVCenter;z:30;visible:entry.lmsAudioBadge!=="";text:entry.lmsAudioBadge;color:entry.lmsHiRes?"#cabd7c":"#eaeef3";font.pixelSize:13;font.bold:true}
     Rectangle {x:40;y:104;width:400;height:400;radius:18;color:"#171b20"
      Text {anchors.centerIn:parent;text:"♪";color:"#3a4652";font.pixelSize:150}
     }
