@@ -7,6 +7,7 @@
 // already-owned SoundService "Music" track, so no second track is created.
 #include "playerservice_abi.hpp"
 #include "stock_effect_abi.hpp"
+#include <alsa/asoundlib.h>
 
 #include <arpa/inet.h>
 #include <atomic>
@@ -51,6 +52,12 @@ extern "C" void _ZN3pst8services13playerservice4util4NodeINS2_7UriInfoEED1Ev(voi
 static const char *SOCKET_PATH = "/tmp/zx300-walkman-player.sock";
 static const char *LOG_PATH = "/data/player-bridge-guard/bridge.log";
 static const char *BT_OBSERVED_PATH = "/data/player-bridge-guard/bt-volume-observed";
+static const char *VOLUME_MODE_PATH = "/data/rockbox-zx300/network/audio-mode";
+static const char *AUDIO_HOLD_PATH = "/data/rockbox-zx300/network/sony-audio";
+static const char *BALANCED_PATH = "/data/rockbox-zx300/network/balanced-audio";
+static const char *WIRED_VOLUME_PATH = "/data/rockbox-zx300/native-cloud-volume";
+static const char *BALANCED_VOLUME_PATH = "/data/rockbox-zx300/native-cloud-balanced-volume";
+static const char *BT_VOLUME_PATH = "/data/rockbox-zx300/native-cloud-bt-volume";
 
 static std::mutex g_lock;
 static std::mutex g_op;
@@ -79,6 +86,10 @@ static sfx::EffectCtrlDmp *g_fx = nullptr;
 
 extern "C" void handle_bridge_command(int fd, const char *cmd);
 static void start_fx_http();
+static int bt_volume_level(void);
+static int lms_volume_level(void);
+static int lms_volume_set(int level);
+static int cloud_volume(int level);
 
 struct BridgeCallGuard {
     BridgeCallGuard() { g_bridge_call = true; }
@@ -574,9 +585,9 @@ static void fx_render_state(const FxState *s, char *out, size_t cap) {
              "{\"mode\":0,\"sourceRate\":0,\"kbps\":0,\"outputRate\":0,\"enabled\":%d,"
              "\"dn\":%d,\"eq\":%d,\"dc\":%d,\"vinyl\":%d,"
              "\"dcFilter\":%d,\"vinylType\":%d,\"dseeMode\":%d,\"eqBands\":[%s],"
-             "\"sourceDirect\":%d,\"walkman\":1,\"isolated\":1}\n",
+             "\"volume\":%d,\"sourceDirect\":%d,\"walkman\":1,\"isolated\":1}\n",
              enabled, s->dn, eq, s->dc_on, s->vinyl_on,
-             s->dc_type, s->vinyl_type, s->dsee_mode, eqb, s->source_direct);
+             s->dc_type, s->vinyl_type, s->dsee_mode, eqb, lms_volume_level(), s->source_direct);
 }
 
 static void fx_status_json(char *out, size_t cap) {
@@ -686,6 +697,9 @@ static void fx_handle(int fd, const char *req) {
             c.eq[band] = fx_clamp(v, -10, 10) * 2;
             changed = true;
         }
+    } else if (!strncmp(tail, "-volume", 7)) {
+        int v = fx_qint(line, "value", -1);
+        if (v >= 0) lms_volume_set(fx_clamp(v, 0, 120));
     }
     if (changed) {
         if (g_cloud.load() && g_fx_source.load() == source) fx_apply_service(&c);
@@ -1222,6 +1236,22 @@ static void *g_bt_client = nullptr;
 static std::atomic<bool> g_bt_listener_ready{false};
 static std::atomic<bool> g_bt_worker{false};
 static std::atomic<int> g_bt_target{-1};
+static int bt_volume_level(void) {
+    int target = g_bt_target.load();
+    if (target >= 0) return target;
+    int sink = g_bt_sink.load();
+    if (sink < 0) {
+        FILE *f = fopen(BT_VOLUME_PATH, "r");
+        if (f) { int v=-1; if (fscanf(f, "%d", &v) == 1) sink = v; fclose(f); }
+    }
+    if (sink < 0) {
+        FILE *f = fopen(BT_OBSERVED_PATH, "r");
+        if (f) { int v=-1; if (fscanf(f, "%d", &v) == 1) sink = v; fclose(f); }
+    }
+    if (sink < 0) return 0;
+    if (sink > 127) sink = 127;
+    return (sink * 120 + 63) / 127;
+}
 
 static void *bt_slot(void *obj, int index) {
     void **vptr = *reinterpret_cast<void ***>(obj);
@@ -1409,6 +1439,115 @@ static int cloud_volume(int level) {
     bt_volume_start();
     logline("volume bt target=%d", level);
     return 0;
+}
+
+// The cloud player keeps wired and Bluetooth volumes separate.  The LMS UI
+// presents one slider, so follow the current Sony output: the wired path is
+// the CXD3778GF ALSA master (0..120), and Bluetooth stays on AVRCP.  The
+// corresponding native-cloud-*-volume file is kept in sync so NetEase and the
+// LMS page agree on the chosen level.
+enum { VOL_MODE_WIRED = 0, VOL_MODE_BALANCED = 1, VOL_MODE_BT = 2 };
+
+static int volume_mode(void) {
+    char text[24] = {0};
+    FILE *f = fopen(VOLUME_MODE_PATH, "r");
+    if (f) {
+        if (fgets(text, sizeof text, f)) text[strcspn(text, "\r\n")] = 0;
+        fclose(f);
+    }
+    if (!strcmp(text, "bluetooth")) return VOL_MODE_BT;
+    if (!strcmp(text, "wired")) return VOL_MODE_WIRED;
+    if (access(AUDIO_HOLD_PATH, F_OK) == 0) return VOL_MODE_BT;
+    if (access(BALANCED_PATH, F_OK) == 0) return VOL_MODE_BALANCED;
+    return VOL_MODE_WIRED;
+}
+
+static const char *volume_file_path(int mode) {
+    return mode == VOL_MODE_BT ? BT_VOLUME_PATH
+         : mode == VOL_MODE_BALANCED ? BALANCED_VOLUME_PATH
+         : WIRED_VOLUME_PATH;
+}
+
+static int volume_file_read(int mode) {
+    FILE *f = fopen(volume_file_path(mode), "r");
+    if (!f) return -1;
+    int v = -1;
+    if (fscanf(f, "%d", &v) != 1) v = -1;
+    fclose(f);
+    if (v < 0) return -1;
+    return v > 120 ? 120 : v;
+}
+
+static void volume_file_write(int mode, int level) {
+    FILE *f = fopen(volume_file_path(mode), "w");
+    if (!f) return;
+    fprintf(f, "%d\n", level);
+    fclose(f);
+}
+
+static int wired_volume_read(void) {
+    snd_ctl_t *ctl = nullptr;
+    if (snd_ctl_open(&ctl, "hw:0", 0) < 0) return -1;
+    snd_ctl_elem_value_t *v;
+    snd_ctl_elem_value_alloca(&v);
+    snd_ctl_elem_value_set_interface(v, SND_CTL_ELEM_IFACE_MIXER);
+    snd_ctl_elem_value_set_name(v, "master volume");
+    int rc = snd_ctl_elem_read(ctl, v);
+    int level = rc == 0 ? (int)snd_ctl_elem_value_get_integer(v, 0) : -1;
+    snd_ctl_close(ctl);
+    if (level < 0) return -1;
+    return level > 120 ? 120 : level;
+}
+
+static int wired_volume_set(int level) {
+    if (level < 0 || level > 120) return -1;
+    snd_ctl_t *ctl = nullptr;
+    if (snd_ctl_open(&ctl, "hw:0", 0) < 0) return -1;
+    snd_ctl_elem_info_t *info;
+    snd_ctl_elem_value_t *v;
+    snd_ctl_elem_info_alloca(&info);
+    snd_ctl_elem_value_alloca(&v);
+    snd_ctl_elem_info_set_interface(info, SND_CTL_ELEM_IFACE_MIXER);
+    snd_ctl_elem_info_set_name(info, "master volume");
+    int rc = snd_ctl_elem_info(ctl, info);
+    if (rc < 0 || snd_ctl_elem_info_get_count(info) != 1 ||
+        snd_ctl_elem_info_get_type(info) != SND_CTL_ELEM_TYPE_INTEGER) {
+        snd_ctl_close(ctl);
+        return -1;
+    }
+    long lo = snd_ctl_elem_info_get_min(info);
+    long hi = snd_ctl_elem_info_get_max(info);
+    if (level < lo || level > hi) {
+        snd_ctl_close(ctl);
+        return -1;
+    }
+    snd_ctl_elem_value_set_interface(v, SND_CTL_ELEM_IFACE_MIXER);
+    snd_ctl_elem_value_set_name(v, "master volume");
+    snd_ctl_elem_value_set_integer(v, 0, level);
+    rc = snd_ctl_elem_write(ctl, v);
+    if (rc == 0) rc = snd_ctl_elem_read(ctl, v);
+    int got = rc == 0 ? (int)snd_ctl_elem_value_get_integer(v, 0) : -1;
+    snd_ctl_close(ctl);
+    if (got != level) logline("lms wired volume set=%d got=%d", level, got);
+    return got == level ? 0 : -1;
+}
+
+static bool lms_use_bt(void) {
+    return g_bt_target.load() >= 0 || g_bt_sink.load() >= 0;
+}
+
+static int lms_volume_level(void) {
+    if (lms_use_bt()) return bt_volume_level();
+    int v = wired_volume_read();
+    return v >= 0 ? v : 0;
+}
+
+static int lms_volume_set(int level) {
+    if (level < 0 || level > 120) return -1;
+    bool bt = lms_use_bt();
+    int rc = bt ? cloud_volume(level) : wired_volume_set(level);
+    logline("lms volume bt=%d value=%d rc=%d", bt ? 1 : 0, level, rc);
+    return rc;
 }
 
 extern "C" void handle_bridge_command(int fd, const char *cmd) {

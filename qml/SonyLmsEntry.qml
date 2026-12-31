@@ -18,6 +18,9 @@ Rectangle {
  property string statusLabel:entry.statusState==="playing"?"正在播放":entry.statusState==="paused"?"已暂停":entry.statusState==="connected"?"LMS 已连接":entry.statusState==="stopped"?"已停止":"等待 LMS 连接"
  property string wifiText:""
  property var page:null
+
+ property bool pendingPlayer:false
+
  // The LMS entry owns its own WiFi panel, mirroring the File Sharing page's
  // zxdav WiFi selector. It does not depend on the File Sharing UI being open.
  property bool wifiPending:false
@@ -57,6 +60,50 @@ Rectangle {
  property int fxVinylType:2
  property int fxDseeMode:1
  property var fxEqBands:[0,0,0,0,0,0,0,0,0,0]
+ // ---- LMS browser / player UI ----
+ property string lmsMac:"02:08:22:94:c9:fc"
+ property bool libraryOpen:false
+ property bool allOpen:false
+ property bool playerOpen:false
+ property bool queueOpen:false
+ property string allMode:"albums"
+ property bool libraryLoading:false
+ property int libraryReqCount:0
+ property var randomAlbums:[]
+ property var recentAlbums:[]
+ property var libraryPlaylists:[]
+ property var libraryAlbums:[]
+ property var allAlbums:[]
+ property var allPlaylists:[]
+ property int allAlbumTotal:0
+ property bool allLoading:false
+ property bool uiStatusBusy:false
+ property int lmsReqId:1
+ property bool lmsConnected:false
+ property var lmsQueue:[]
+ property int lmsCurIndex:-1
+ property string lmsMode:"stop"
+ property int lmsShuffle:0
+ property int lmsRepeat:0
+ property real lmsTime:0
+ property real lmsDuration:0
+ property string lmsTitle:""
+ property string lmsArtist:""
+ property string lmsAlbum:""
+ property string lmsArtwork:""
+ property int lmsTrackId:-1
+ property var lyricsLines:[]
+ property bool lyricsSynced:false
+ property int lyricsIndex:-1
+ property string lyricsState:"idle"
+ property string lyricsMessage:""
+ property string lyricsTrackId:""
+ property int lmsVolume:50
+ property bool lmsVolumeReachable:false
+ property bool volumeDragging:false
+ property int volumePending:-1
+ property bool seekDragging:false
+ property real seekPreview:0
  x:libraryPager&&librarySlot>=0?Math.floor(librarySlot/libraryPager.iconCountPerPage)*libraryPager.width+librarySlot%libraryPager.columnCount*width:0
  y:libraryPager&&librarySlot>=0?Math.floor((librarySlot%libraryPager.iconCountPerPage)/libraryPager.columnCount)*height:0
  width:libraryPager?libraryPager.cellWidth:240;height:libraryPager?libraryPager.cellHeight:100;z:91
@@ -272,6 +319,7 @@ Rectangle {
   if(typeof d.dcFilter==="number")entry.fxDcFilter=d.dcFilter;
   if(typeof d.vinylType==="number")entry.fxVinylType=d.vinylType;
   if(d.eqBands&&d.eqBands.length===10)entry.fxEqBands=d.eqBands;
+  if(typeof d.volume==="number"){entry.lmsVolumeReachable=true;if(!entry.volumeDragging)entry.lmsVolume=d.volume;}else entry.lmsVolumeReachable=false;
  }
  function readFx(){
   if(!entry.pageOpen)return;
@@ -314,6 +362,165 @@ Rectangle {
   if(entry.fxVinyl)s.push("黑胶");
   return s.length?s.join(" · "):"全部关闭";
  }
+ function uiOpen(){return entry.libraryOpen||entry.allOpen||entry.playerOpen||entry.queueOpen;}
+ function refreshPaint(){
+  try{entry.update();}catch(e){}
+  try{if(entry.rootItem)entry.rootItem.update();}catch(e){}
+ }
+ function coverUrl(id){return id?("http://192.168.1.186:9000/music/"+id+"/cover.jpg"):"";}
+ function fmtTime(sec){sec=Math.max(0,Math.floor(sec||0));var m=Math.floor(sec/60),s=sec%60;return m+":"+(s<10?"0":"")+s;}
+ function lmsRpc(player,params,cb){
+  var xhr=new XMLHttpRequest(),finished=false;
+  function done(ok,data){if(finished)return;finished=true;cb(ok,data);}
+  xhr.onreadystatechange=function(){
+   if(xhr.readyState!==4)return;
+   if(xhr.status!==200){done(false,null);return;}
+   var j;try{j=JSON.parse(xhr.responseText);}catch(e){done(false,null);return;}
+   done(true,j.result||{});
+  };
+  xhr.onerror=function(){done(false,null);};
+  xhr.ontimeout=function(){done(false,null);};
+  try{
+   xhr.open("POST","http://192.168.1.186:9000/jsonrpc.js",true);
+   xhr.setRequestHeader("Content-Type","application/json");
+   try{xhr.timeout=20000;}catch(e){}
+   xhr.send(JSON.stringify({id:entry.lmsReqId++,method:"slim.request",params:[player,params]}));
+  }catch(e){done(false,null);}
+ }
+ function fetchLibrary(){
+  entry.libraryLoading=true;entry.libraryReqCount=4;
+  function finish(){entry.libraryReqCount--;if(entry.libraryReqCount<=0)entry.libraryLoading=false;}
+  entry.lmsRpc("-",["albums",0,20,"sort:random","tags:alyj"],function(ok,r){if(ok&&r.albums_loop)entry.randomAlbums=r.albums_loop;finish();});
+  entry.lmsRpc("-",["albums",0,20,"sort:changed","tags:alyj"],function(ok,r){if(ok&&r.albums_loop)entry.recentAlbums=r.albums_loop;finish();});
+  entry.lmsRpc("-",["playlists",0,8,"tags:u"],function(ok,r){if(ok&&r.playlists_loop)entry.libraryPlaylists=r.playlists_loop;finish();});
+  entry.lmsRpc("-",["albums",0,8,"sort:album","tags:alyj"],function(ok,r){if(ok&&r.albums_loop)entry.libraryAlbums=r.albums_loop;finish();});
+ }
+ function fetchRandom(){
+  entry.lmsRpc("-",["albums",0,20,"sort:random","tags:alyj"],function(ok,r){if(ok&&r.albums_loop)entry.randomAlbums=r.albums_loop;});
+ }
+ function openLibrary(){
+  if(!entry.pageOpen)return;
+  entry.allOpen=false;entry.playerOpen=false;entry.queueOpen=false;entry.libraryOpen=true;
+  entry.fetchLibrary();entry.pollUiStatus();
+ }
+ function closeLibrary(){entry.playerOpen=false;entry.queueOpen=false;entry.allOpen=false;entry.libraryOpen=false;}
+ function openAll(kind){
+  if(!entry.pageOpen)return;
+  entry.allOpen=true;entry.libraryOpen=false;entry.playerOpen=false;entry.queueOpen=false;entry.allMode=kind;entry.allAlbums=[];entry.allPlaylists=[];entry.allAlbumTotal=0;entry.allLoading=true;
+  if(kind==="albums")entry.fetchAllAlbums(0);
+  else entry.lmsRpc("-",["playlists",0,500,"tags:u"],function(ok,r){entry.allLoading=false;if(ok&&r.playlists_loop)entry.allPlaylists=r.playlists_loop;});
+ }
+ function fetchAllAlbums(start){
+  entry.allLoading=true;
+  entry.lmsRpc("-",["albums",start,200,"sort:album","tags:alyj"],function(ok,r){
+   entry.allLoading=false;
+   if(!ok||!r.albums_loop)return;
+   if(start===0)entry.allAlbums=r.albums_loop;else entry.allAlbums=entry.allAlbums.concat(r.albums_loop);
+   if(typeof r.count==="number")entry.allAlbumTotal=r.count;
+  });
+ }
+ function loadMoreAlbums(){if(entry.allMode==="albums"&&!entry.allLoading&&entry.allAlbums.length<entry.allAlbumTotal)entry.fetchAllAlbums(entry.allAlbums.length);}
+ function playAlbumId(id){
+  if(!id)return;
+  entry.lmsRpc(entry.lmsMac,["playlistcontrol","cmd:load","album_id:"+id],function(ok,r){if(ok){entry.pendingPlayer=true;playerOpenTimer.restart();}});
+ }
+ function playPlaylistId(id){
+  if(!id)return;
+  entry.lmsRpc(entry.lmsMac,["playlistcontrol","cmd:load","playlist_id:"+id],function(ok,r){if(ok){entry.pendingPlayer=true;playerOpenTimer.restart();}});
+ }
+ function playQueueIndex(index){
+  entry.lmsRpc(entry.lmsMac,["playlist","index",String(index)],function(ok,r){if(ok){entry.pendingPlayer=true;playerOpenTimer.restart();}});
+ }
+ function togglePlay(){
+  if(entry.lmsMode==="play")entry.lmsRpc(entry.lmsMac,["pause","1"],function(){});
+  else if(entry.lmsMode==="pause")entry.lmsRpc(entry.lmsMac,["pause","0"],function(){});
+  else entry.lmsRpc(entry.lmsMac,["play"],function(){});
+ }
+ function nextTrack(){entry.lmsRpc(entry.lmsMac,["playlist","index","+1"],function(){});}
+ function prevTrack(){entry.lmsRpc(entry.lmsMac,["playlist","index","-1"],function(){});}
+ function modeLabel(){if(entry.lmsRepeat===2||entry.lmsRepeat===1)return "循环";if(entry.lmsShuffle>0)return "随机";return "顺序";}
+ function setPlayMode(mode){
+  var sh=0,rep=0;
+  if(mode==="random")sh=1;else if(mode==="loop")rep=2;
+  entry.lmsRpc(entry.lmsMac,["playlist","shuffle",String(sh)],function(){});
+  entry.lmsRpc(entry.lmsMac,["playlist","repeat",String(rep)],function(){});
+ }
+ function cycleMode(){var m=entry.modeLabel();entry.setPlayMode(m==="顺序"?"random":(m==="随机"?"loop":"order"));}
+ function seekTo(sec){if(entry.lmsDuration<=0)return;sec=Math.max(0,Math.min(entry.lmsDuration,sec));entry.lmsTime=sec;entry.lmsRpc(entry.lmsMac,["time",String(Math.round(sec))],function(){});}
+ function setSeekFromX(x,w){if(entry.lmsDuration>0)entry.seekPreview=Math.max(0,Math.min(1,x/w));}
+ function commitSeek(){entry.seekDragging=false;entry.seekTo(entry.seekPreview*entry.lmsDuration);}
+ function closePlayer(){entry.queueOpen=false;entry.playerOpen=false;entry.libraryOpen=true;}
+ function closeQueue(){entry.queueOpen=false;entry.playerOpen=true;}
+ function closeAll(){entry.allOpen=false;entry.libraryOpen=true;entry.pollUiStatus();}
+ function closePlayerOrQueue(){if(entry.queueOpen)entry.closeQueue();else entry.closePlayer();}
+ function pollUiStatus(){
+  if(!entry.pageOpen||!entry.uiOpen()||entry.uiStatusBusy)return;
+  entry.uiStatusBusy=true;
+  var useQueue=entry.queueOpen;
+  var cmd=useQueue?["status",0,100,"tags:galdJ"]:["status","-",1,"tags:galdJ"];
+  entry.lmsRpc(entry.lmsMac,cmd,function(ok,r){
+   entry.uiStatusBusy=false;
+   if(!ok||!r)return;
+   entry.lmsConnected=(r.player_connected===1||r.player_connected==="1");
+   entry.lmsMode=r.mode||"stop";
+   entry.lmsShuffle=parseInt(r["playlist shuffle"]||0,10)||0;
+   entry.lmsRepeat=parseInt(r["playlist repeat"]||0,10)||0;
+   entry.lmsTime=parseFloat(r.time||0);entry.lmsDuration=parseFloat(r.duration||0);
+   var cur=parseInt(r.playlist_cur_index,10);if(isNaN(cur))cur=-1;entry.lmsCurIndex=cur;
+   var q=r.playlist_loop||[],item=null,i;
+   if(useQueue){entry.lmsQueue=q;for(i=0;i<q.length;i++){if(parseInt(q[i]["playlist index"],10)===cur){item=q[i];break;}}}
+   else if(q.length)item=q[0];
+   if(item){
+    entry.lmsTitle=item.title||"";entry.lmsArtist=item.artist||"";entry.lmsAlbum=item.album||"";entry.lmsArtwork=item.artwork_track_id||"";entry.lmsTrackId=item.id||-1;
+   }
+   if(entry.playerOpen&&entry.lmsTrackId>0&&String(entry.lmsTrackId)!==String(entry.lyricsTrackId))entry.fetchLyrics(entry.lmsTrackId);
+   if(entry.lyricsSynced)entry.updateLyricsIndex();
+  });
+ }
+ function fetchLyrics(id){
+  if(!id||String(id)===String(entry.lyricsTrackId))return;
+  entry.lyricsTrackId=String(id);entry.lyricsState="loading";entry.lyricsMessage="歌词加载中…";entry.lyricsLines=[];entry.lyricsSynced=false;entry.lyricsIndex=-1;
+  entry.lmsRpc(entry.lmsMac,["musicartistinfo","lyrics","track_id:"+id],function(ok,r){
+   if(String(entry.lyricsTrackId)!==String(id))return;
+   if(!ok||!r||!r.lyrics){entry.lyricsState="none";entry.lyricsMessage="暂无歌词";entry.lyricsLines=[];return;}
+   entry.parseLyrics(String(r.lyrics));
+  });
+ }
+ function parseLyrics(text){
+  var raw=String(text||"").replace(/\r\n/g,"\n").replace(/\r/g,"\n"),lines=raw.split("\n"),timed=[],plain=[],i;
+  for(i=0;i<lines.length;i++){
+   var line=lines[i].replace(/^\s+|\s+$/g,"");
+   if(!line)continue;
+   if(/^\[(ti|ar|al|by|offset|re|ve|length):/i.test(line))continue;
+   var rest=line,stamps=[],m;
+   while((m=/^\[(\d{1,2}):(\d{1,2})(?:[.:](\d{1,3}))?\]\s*/.exec(rest))){
+    var t=parseInt(m[1],10)*60+parseInt(m[2],10);
+    if(m[3]){var frac=m[3];if(frac.length===1)t+=parseInt(frac,10)/10;else if(frac.length===2)t+=parseInt(frac,10)/100;else t+=parseInt(frac,10)/1000;}
+    stamps.push(t);rest=rest.substring(m[0].length);
+   }
+   if(stamps.length){var txt=rest.replace(/^\s+|\s+$/g,"");if(txt)for(var j=0;j<stamps.length;j++)timed.push({t:stamps[j],text:txt});}
+   else plain.push({t:-1,text:line});
+  }
+  if(timed.length){timed.sort(function(a,b){return a.t-b.t;});entry.lyricsLines=timed;entry.lyricsSynced=true;entry.lyricsState="ok";entry.lyricsMessage="";}
+  else if(plain.length){entry.lyricsLines=plain;entry.lyricsSynced=false;entry.lyricsState="ok";entry.lyricsMessage="";}
+  else {entry.lyricsLines=[];entry.lyricsSynced=false;entry.lyricsState="none";entry.lyricsMessage="暂无歌词";}
+ }
+ function updateLyricsIndex(){
+  if(!entry.lyricsSynced||entry.lyricsLines.length===0){entry.lyricsIndex=-1;return;}
+  var idx=-1,t=entry.lmsTime+0.2;
+  for(var i=0;i<entry.lyricsLines.length;i++){var lt=entry.lyricsLines[i].t;if(lt>=0&&lt<=t)idx=i;else if(lt>t)break;}
+  entry.lyricsIndex=idx;
+ }
+ function sendVolume(){
+  var v=entry.volumePending;if(v<0)return;entry.volumePending=-1;
+  entry.fxSet("http://127.0.0.1:18756/lms-volume?value="+Math.round(v));
+ }
+ function setVolumeValue(v){
+  v=Math.max(0,Math.min(120,Math.round(v)));entry.lmsVolume=v;entry.volumePending=v;volumeSendTimer.restart();
+ }
+ function setVolumeFromX(x,w){if(w>0)entry.setVolumeValue(x/w*120);}
+ function volumeFromX(x,w){if(w>0)entry.setVolumeValue(x/w*120);}
+ function volumeRelease(){entry.volumeDragging=false;if(entry.volumePending>=0){volumeSendTimer.stop();entry.sendVolume();}}
  function statusText(){
   if(entry.statusState==="playing")return "正在播放";
   if(entry.statusState==="paused")return "已暂停";
@@ -341,6 +548,10 @@ Rectangle {
   entry.statusState="waiting";entry.statusDetail="";entry.statusServer="";
   entry.fxReachable=false;entry.fxProbed=false;entry.fxEnabled=false;entry.fxDirect=false;entry.fxDn=false;entry.fxEq=false;entry.fxDc=false;entry.fxVinyl=false;
   entry.fxEqBands=[0,0,0,0,0,0,0,0,0,0];
+  entry.libraryOpen=false;entry.allOpen=false;entry.playerOpen=false;entry.queueOpen=false;entry.allMode="albums";
+  entry.lmsQueue=[];entry.lmsTitle="";entry.lmsArtist="";entry.lmsAlbum="";entry.lmsArtwork="";entry.lmsTrackId=-1;
+  entry.lyricsLines=[];entry.lyricsSynced=false;entry.lyricsIndex=-1;entry.lyricsState="idle";entry.lyricsMessage="";entry.lyricsTrackId="";
+  entry.lmsVolumeReachable=false;entry.volumeDragging=false;entry.volumePending=-1;entry.seekDragging=false;entry.seekPreview=0;
   entry.page=pageComponent.createObject(entry.rootItem,{});
   if(!entry.page){entry.pageOpen=false;return;}
   entry.readKey();entry.readFx();
@@ -348,17 +559,20 @@ Rectangle {
  function closePage(){
   if(!entry.pageOpen)return;
   entry.wifiOff();
-  entry.closeWifiPage();entry.fxPageOpen=false;
+  entry.closeWifiPage();entry.fxPageOpen=false;entry.libraryOpen=false;entry.allOpen=false;entry.playerOpen=false;entry.queueOpen=false;entry.volumeDragging=false;entry.volumePending=-1;entry.seekDragging=false;
   entry.pageOpen=false;entry.requestEpoch++;entry.wifiPending=false;
   if(entry.page){entry.page.destroy();entry.page=null;}
  }
  function uninstall(){entry.closePage();}
  Component.onDestruction:uninstall()
  Timer {interval:1500;repeat:true;running:!entry.homeItem||(entry.homeItem.visible&&entry.nativeApp&&!entry.nativeApp.visible);onTriggered:entry.refresh()}
- Timer {interval:1000;repeat:true;running:entry.pageOpen;onTriggered:{entry.readStatus();entry.readFx();}}
+ Timer {interval:1000;repeat:true;running:entry.pageOpen;onTriggered:{entry.readStatus();entry.readFx();if(entry.uiOpen())entry.pollUiStatus();entry.refreshPaint();}}
  Timer {interval:2000;repeat:true;running:entry.pageOpen&&entry.key!=="";onTriggered:entry.refreshWifi()}
  Timer {interval:700;repeat:true;running:entry.wifiPageOpen&&entry.wifiScanning;onTriggered:entry.pollWifiScan()}
  Timer {interval:700;repeat:true;running:entry.wifiPageOpen&&entry.wifiConnectBusy&&entry.wifiConnectWaiting;onTriggered:entry.pollWifiConnect()}
+ Timer {id:volumeSendTimer;interval:120;repeat:false;onTriggered:entry.sendVolume()}
+ Timer {id:playerOpenTimer;interval:300;repeat:false;onTriggered:{if(entry.pendingPlayer){entry.pendingPlayer=false;entry.libraryOpen=false;entry.playerOpen=true;entry.queueOpen=false;entry.allOpen=false;entry.pollUiStatus();}}}
+ Timer {interval:2500;repeat:true;running:entry.pageOpen&&entry.libraryOpen&&entry.randomAlbums.length===0;onTriggered:{if(entry.wifiUp&&!entry.libraryLoading)entry.fetchLibrary();}}
  Item {x:12;y:(entry.height-height)/2;width:64;height:64;scale:Math.min(1,Math.max(0,(entry.height-4)/64))
   Rectangle {anchors.fill:parent;radius:32;color:"#000000";border.color:"#83dfc6";border.width:2;antialiasing:true}
   Text {anchors.centerIn:parent;text:"LMS";color:"#83dfc6";font.pixelSize:20;font.bold:true;font.letterSpacing:1}
@@ -372,23 +586,33 @@ Rectangle {
    Rectangle {x:0;y:0;width:parent.width;height:100;color:"#14191e"
     Text {x:24;y:27;text:"LMS";color:"#83dfc6";font.pixelSize:30;font.bold:true}
     Text {x:24;y:66;text:"WALKMAN · ZX300 · SlimProto";color:"#a3acb8";font.pixelSize:15;font.letterSpacing:1}
-    Rectangle {objectName:"LmsClose";x:parent.width-106;y:22;width:82;height:56;radius:28;color:closeHit.pressed?"#34424f":"#222b34"
+    Rectangle {objectName:"LmsClose";x:parent.width-106;y:40;width:82;height:56;radius:28;color:closeHit.pressed?"#34424f":"#222b34"
      Text {anchors.centerIn:parent;text:"返回";color:"#eaeef3";font.pixelSize:21}
      MouseArea {id:closeHit;anchors.fill:parent;onClicked:entry.closePage()}
     }
    }
    Text {objectName:"LmsState";x:24;y:128;width:parent.width-48;text:entry.statusLabel;color:"#eaeef3";font.pixelSize:26;font.bold:true;elide:Text.ElideRight}
    Text {objectName:"LmsDetail";x:24;y:168;width:parent.width-48;text:entry.statusDetail||"等待 ZX300A-LMS 注册";color:"#a3acb8";font.pixelSize:17;wrapMode:Text.Wrap}
-   Rectangle {x:24;y:218;width:parent.width-48;height:112;radius:16;color:"#171b20";border.width:1;border.color:"#28313a"
-    Text {x:18;y:14;width:parent.width-36;text:"播放器";color:"#83dfc6";font.pixelSize:16;font.letterSpacing:1}
-    Text {x:18;y:40;width:parent.width-36;text:"ZX300A-LMS";color:"#eaeef3";font.pixelSize:25;font.bold:true}
-    Text {x:18;y:78;width:parent.width-36;text:"服务器  "+(entry.statusServer||"192.168.1.186:3483");color:"#a3acb8";font.pixelSize:17;elide:Text.ElideRight}
+   Rectangle {objectName:"LmsMusicCard";x:24;y:218;width:parent.width-48;height:112;radius:16;color:musicHit.pressed?"#1e242b":"#171b20";border.width:1;border.color:"#28313a"
+    Text {x:18;y:10;width:parent.width-130;text:"音乐";color:"#83dfc6";font.pixelSize:16;font.letterSpacing:1}
+    Text {x:18;y:34;width:parent.width-130;text:"ZX300A-LMS";color:"#eaeef3";font.pixelSize:23;font.bold:true}
+    Text {x:18;y:66;width:parent.width-130;text:"随机专辑 · 最近更新 · 播放列表 · 专辑";color:"#a3acb8";font.pixelSize:12;elide:Text.ElideRight}
+    Text {x:18;y:86;width:parent.width-130;text:"服务器  "+(entry.statusServer||"192.168.1.186:3483");color:"#a3acb8";font.pixelSize:12;elide:Text.ElideRight}
+    Rectangle {x:parent.width-104;y:22;width:86;height:38;radius:19;color:"#222b34"
+     Text {anchors.centerIn:parent;text:"打开";color:"#eaeef3";font.pixelSize:17}
+    }
+    MouseArea {id:musicHit;anchors.fill:parent;onClicked:entry.openLibrary()}
    }
-   Text {x:24;y:344;width:parent.width-48;color:"#a3acb8";font.pixelSize:17;wrapMode:Text.Wrap
-    text:"在手机 xTune 或 LMS Web 里选择 ZX300A-LMS 播放。"
+   Rectangle {objectName:"LmsVolumeRow";x:24;y:344;width:parent.width-48;height:52;radius:16;color:"#171b20";opacity:entry.lmsVolumeReachable?1:0.55
+    Text {x:18;y:16;text:"音量";color:"#eaeef3";font.pixelSize:16;font.letterSpacing:1}
+    Rectangle {x:78;y:20;width:270;height:12;radius:6;color:"#28313a"
+     Rectangle {width:parent.width*Math.max(0,Math.min(1,entry.lmsVolume/120));height:parent.height;radius:6;color:"#83dfc6"}
+     MouseArea {anchors.fill:parent;enabled:entry.lmsVolumeReachable;onPressed:{entry.volumeDragging=true;entry.setVolumeFromX(mouse.x,parent.width);}onPositionChanged:{if(pressed)entry.setVolumeFromX(mouse.x,parent.width);}onReleased:entry.volumeRelease()}
+    }
+    Text {x:parent.width-64;y:14;width:50;horizontalAlignment:Text.AlignRight;text:entry.lmsVolumeReachable?Math.round(entry.lmsVolume):"--";color:entry.lmsVolumeReachable?"#83dfc6":"#a3acb8";font.pixelSize:16}
    }
-   Text {x:24;y:386;text:"设置";color:"#83dfc6";font.pixelSize:16;font.letterSpacing:1}
-   Rectangle {objectName:"LmsFxRow";x:24;y:412;width:parent.width-48;height:86;radius:16;color:fxRowHit.pressed?"#1e242b":"#171b20";border.width:1;border.color:"#28313a"
+   Text {x:24;y:410;text:"设置";color:"#83dfc6";font.pixelSize:16;font.letterSpacing:1}
+   Rectangle {objectName:"LmsFxRow";x:24;y:436;width:parent.width-48;height:86;radius:16;color:fxRowHit.pressed?"#1e242b":"#171b20";border.width:1;border.color:"#28313a"
     Text {x:18;y:10;text:"音效";color:"#eaeef3";font.pixelSize:24;font.bold:true}
     Text {x:18;y:42;width:parent.width-130;text:entry.fxSummary();color:entry.fxReachable?"#83dfc6":"#a3acb8";font.pixelSize:15;elide:Text.ElideRight}
     Text {x:18;y:63;width:parent.width-130;text:"Sony 原生音效 · 与主系统、网易云分开保存";color:"#a3acb8";font.pixelSize:12;elide:Text.ElideRight}
@@ -397,7 +621,7 @@ Rectangle {
     }
     MouseArea {id:fxRowHit;anchors.fill:parent;onClicked:{entry.fxPageOpen=true;entry.readFx();}}
    }
-   Rectangle {objectName:"LmsWifiBar";x:24;y:512;width:parent.width-48;height:58;radius:16;color:"#171b20"
+   Rectangle {objectName:"LmsWifiBar";x:24;y:536;width:parent.width-48;height:58;radius:16;color:"#171b20"
     Text {objectName:"LmsWifiText";x:14;anchors.verticalCenter:parent.verticalCenter;width:parent.width-204;text:entry.wifiText;color:entry.wifiUp?"#83dfc6":"#c8c4d0";font.pixelSize:17;elide:Text.ElideRight}
     Rectangle {objectName:"LmsWifiChoose";x:parent.width-188;y:12;width:78;height:34;radius:17;color:wifiChooseHit.pressed?"#34424f":"#222b34"
      Text {anchors.centerIn:parent;text:"选择";color:"#eaeef3";font.pixelSize:16}
@@ -408,10 +632,10 @@ Rectangle {
      MouseArea {id:wifiHit;anchors.fill:parent;enabled:!entry.wifiPending&&entry.key!==""&&entry.pageOpen;onClicked:entry.toggleWifi()}
     }
    }
-   Text {x:24;y:590;width:parent.width-48;color:"#a3acb8";font.pixelSize:16;lineHeight:1.35;wrapMode:Text.Wrap
-    text:"进入本页会按需连接已保存 WiFi；离开时断开。\n开机不会自动连接 WiFi。"
+   Text {x:24;y:606;width:parent.width-48;color:"#a3acb8";font.pixelSize:15;lineHeight:1.35;wrapMode:Text.Wrap
+    text:"无头模式仍可用手机 xTune / LMS Web 控播；点上方“音乐”进入本机曲库。\n进入本页会按需连接已保存 WiFi；离开时断开。\n开机不会自动连接 WiFi。"
    }
-   Text {x:24;y:652;width:parent.width-48;color:"#83dfc6";font.pixelSize:15;lineHeight:1.35;wrapMode:Text.Wrap
+   Text {x:24;y:678;width:parent.width-48;color:"#83dfc6";font.pixelSize:15;lineHeight:1.35;wrapMode:Text.Wrap
     text:"音效与主系统、网易云分别保存；WiFi 由本页独立选择。"
    }
    Text {x:24;y:parent.height-54;width:parent.width-48;text:"LMS · SLIMPROTO";color:"#83dfc6";font.pixelSize:15;font.letterSpacing:2;horizontalAlignment:Text.AlignRight}
@@ -422,7 +646,7 @@ Rectangle {
     Rectangle {x:0;y:0;width:parent.width;height:100;color:"#14191e"
      Text {x:24;y:27;text:"音效";color:"#83dfc6";font.pixelSize:30;font.bold:true}
      Text {x:24;y:66;text:"LMS · SONY NATIVE FX";color:"#a3acb8";font.pixelSize:15;font.letterSpacing:1}
-     Rectangle {objectName:"LmsFxBack";x:parent.width-106;y:22;width:82;height:56;radius:28;color:fxBackHit.pressed?"#34424f":"#222b34"
+     Rectangle {objectName:"LmsFxBack";x:parent.width-106;y:40;width:82;height:56;radius:28;color:fxBackHit.pressed?"#34424f":"#222b34"
       Text {anchors.centerIn:parent;text:"返回";color:"#eaeef3";font.pixelSize:21}
       MouseArea {id:fxBackHit;anchors.fill:parent;onClicked:entry.fxPageOpen=false}
      }
@@ -515,7 +739,7 @@ Rectangle {
     Rectangle {x:0;y:0;width:parent.width;height:100;color:"#14191e"
      Text {x:24;y:27;text:"选择 WiFi";color:"#83dfc6";font.pixelSize:30;font.bold:true}
      Text {x:24;y:66;text:"LMS · WIFI";color:"#a3acb8";font.pixelSize:15;font.letterSpacing:1}
-     Rectangle {objectName:"LmsWifiBack";x:parent.width-106;y:22;width:82;height:56;radius:28;color:wifiBackHit.pressed?"#34424f":"#222b34"
+     Rectangle {objectName:"LmsWifiBack";x:parent.width-106;y:40;width:82;height:56;radius:28;color:wifiBackHit.pressed?"#34424f":"#222b34"
       Text {anchors.centerIn:parent;text:"返回";color:"#eaeef3";font.pixelSize:21}
       MouseArea {id:wifiBackHit;anchors.fill:parent;onClicked:entry.closeWifiPage()}
      }
@@ -590,6 +814,231 @@ Rectangle {
      }
     }
    }
+   // ---- LMS music library / player UI ----
+   Rectangle {id:libraryPage;objectName:"LmsLibraryPage";anchors.fill:parent;visible:entry.libraryOpen;z:400000;color:"#101418"
+    MouseArea {anchors.fill:parent}
+    Rectangle {x:0;y:0;width:parent.width;height:100;color:"#14191e"
+     Text {x:24;y:27;text:"音乐";color:"#83dfc6";font.pixelSize:30;font.bold:true}
+     Text {x:24;y:66;text:"LMS · 随机 / 最近 / 播放列表 / 专辑";color:"#a3acb8";font.pixelSize:15;font.letterSpacing:1}
+     Rectangle {objectName:"LmsLibraryBack";x:parent.width-106;y:40;width:82;height:56;radius:28;color:libBackHit.pressed?"#34424f":"#222b34"
+      Text {anchors.centerIn:parent;text:"返回";color:"#eaeef3";font.pixelSize:21}
+      MouseArea {id:libBackHit;anchors.fill:parent;onClicked:entry.closeLibrary()}
+     }
+    }
+    Flickable {id:libScroll;objectName:"LmsLibraryScroll";x:24;y:100;width:432;height:parent.height-176;contentWidth:432;contentHeight:libColumn.height+16;clip:true;boundsBehavior:Flickable.StopAtBounds;flickDeceleration:2000
+     Column {id:libColumn;width:432;spacing:10
+      Text {width:432;height:20;font.pixelSize:17;font.bold:true;color:"#eaeef3";text:"随机专辑"}
+      Flickable {id:randomRowFlick;width:432;height:164;contentWidth:randomRow.width;contentHeight:164;clip:true;boundsBehavior:Flickable.StopAtBounds
+       Row {id:randomRow;spacing:10
+        Repeater {model:entry.randomAlbums
+         Item {width:112;height:160
+          Rectangle {x:0;y:0;width:112;height:112;radius:10;color:"#171b20"
+           Text {anchors.centerIn:parent;text:"♪";color:"#3a4652";font.pixelSize:44}
+          }
+          Image {x:0;y:0;width:112;height:112;source:"";fillMode:Image.PreserveAspectCrop;asynchronous:true;cache:true}
+          Text {x:0;y:116;width:112;height:20;text:modelData.album;color:"#eaeef3";font.pixelSize:14;elide:Text.ElideRight}
+          Text {x:0;y:138;width:112;height:16;text:modelData.artist;color:"#a3acb8";font.pixelSize:12;elide:Text.ElideRight}
+          MouseArea {anchors.fill:parent;onClicked:entry.playAlbumId(modelData.id)}
+         }
+        }
+       }
+      }
+      Rectangle {x:0;y:0;width:432;height:30;radius:15;color:"#1e242b"
+       Text {x:14;anchors.verticalCenter:parent.verticalCenter;text:"换一批随机专辑";color:"#a3acb8";font.pixelSize:13}
+       MouseArea {anchors.fill:parent;onClicked:entry.fetchRandom()}
+      }
+      Text {width:432;height:20;font.pixelSize:17;font.bold:true;color:"#eaeef3";text:"最近更新"}
+      Flickable {id:recentRowFlick;width:432;height:164;contentWidth:recentRow.width;contentHeight:164;clip:true;boundsBehavior:Flickable.StopAtBounds
+       Row {id:recentRow;spacing:10
+        Repeater {model:entry.recentAlbums
+         Item {width:112;height:160
+          Rectangle {x:0;y:0;width:112;height:112;radius:10;color:"#171b20"
+           Text {anchors.centerIn:parent;text:"♪";color:"#3a4652";font.pixelSize:44}
+          }
+          Image {x:0;y:0;width:112;height:112;source:"";fillMode:Image.PreserveAspectCrop;asynchronous:true;cache:true}
+          Text {x:0;y:116;width:112;height:20;text:modelData.album;color:"#eaeef3";font.pixelSize:14;elide:Text.ElideRight}
+          Text {x:0;y:138;width:112;height:16;text:modelData.artist;color:"#a3acb8";font.pixelSize:12;elide:Text.ElideRight}
+          MouseArea {anchors.fill:parent;onClicked:entry.playAlbumId(modelData.id)}
+         }
+        }
+       }
+      }
+      Row {width:432;height:32
+       Text {width:330;height:32;verticalAlignment:Text.AlignVCenter;font.pixelSize:17;font.bold:true;color:"#eaeef3";text:"播放列表"}
+       Rectangle {width:82;height:28;radius:14;color:"#1e242b"
+        Text {anchors.centerIn:parent;text:"全部";color:"#83dfc6";font.pixelSize:13}
+        MouseArea {anchors.fill:parent;onClicked:entry.openAll("playlists")}
+       }
+      }
+      Column {width:432;spacing:6
+       Repeater {model:entry.libraryPlaylists
+        Rectangle {width:432;height:58;radius:12;color:libPlayHit.pressed?"#1e242b":"#171b20";border.width:1;border.color:"#28313a"
+         Text {x:14;y:8;width:360;text:modelData.playlist;color:"#eaeef3";font.pixelSize:18;elide:Text.ElideRight}
+         Text {x:14;y:34;width:360;text:"播放列表";color:"#a3acb8";font.pixelSize:12}
+         Text {x:parent.width-42;y:19;text:"▶";color:"#83dfc6";font.pixelSize:18}
+         MouseArea {id:libPlayHit;anchors.fill:parent;onClicked:entry.playPlaylistId(modelData.id)}
+        }
+       }
+      }
+      Row {width:432;height:32
+       Text {width:330;height:32;verticalAlignment:Text.AlignVCenter;font.pixelSize:17;font.bold:true;color:"#eaeef3";text:"专辑"}
+       Rectangle {width:82;height:28;radius:14;color:"#1e242b"
+        Text {anchors.centerIn:parent;text:"全部";color:"#83dfc6";font.pixelSize:13}
+        MouseArea {anchors.fill:parent;onClicked:entry.openAll("albums")}
+       }
+      }
+      Column {width:432;spacing:6
+       Repeater {model:entry.libraryAlbums
+        Rectangle {width:432;height:64;radius:12;color:libAlbumHit.pressed?"#1e242b":"#171b20";border.width:1;border.color:"#28313a"
+         Rectangle {x:8;y:8;width:48;height:48;radius:8;color:"#222b34"
+          Text {anchors.centerIn:parent;text:"♪";color:"#3a4652";font.pixelSize:24}
+         }
+         Image {x:8;y:8;width:48;height:48;source:"";fillMode:Image.PreserveAspectCrop;asynchronous:true;cache:true}
+         Text {x:68;y:8;width:320;text:modelData.album;color:"#eaeef3";font.pixelSize:17;elide:Text.ElideRight}
+         Text {x:68;y:34;width:320;text:modelData.artist;color:"#a3acb8";font.pixelSize:13;elide:Text.ElideRight}
+         MouseArea {id:libAlbumHit;anchors.fill:parent;onClicked:entry.playAlbumId(modelData.id)}
+        }
+       }
+      }
+      Item {width:432;height:8}
+     }
+    }
+    Rectangle {x:0;y:parent.height-76;width:parent.width;height:76;color:"#14191e"
+     Rectangle {x:0;y:0;width:parent.width;height:1;color:"#28313a"}
+     MouseArea {width:parent.width-160;height:parent.height;onClicked:{entry.pendingPlayer=true;playerOpenTimer.restart();}}
+     Rectangle {x:16;y:14;width:48;height:48;radius:8;color:"#171b20"
+      Text {anchors.centerIn:parent;text:"♪";color:"#3a4652";font.pixelSize:24}
+     }
+     Image {x:16;y:14;width:48;height:48;source:"";fillMode:Image.PreserveAspectCrop;asynchronous:true;cache:true}
+     Text {x:76;y:10;width:parent.width-220;text:entry.lmsTitle||"还没有播放";color:"#eaeef3";font.pixelSize:17;elide:Text.ElideRight}
+     Text {x:76;y:38;width:parent.width-220;text:entry.lmsArtist||"从曲库选择一张专辑";color:"#a3acb8";font.pixelSize:14;elide:Text.ElideRight}
+     Rectangle {x:parent.width-132;y:16;width:56;height:44;radius:12;color:"#222b34"
+      Text {anchors.centerIn:parent;text:entry.lmsMode==="play"?"暂停":"播放";color:"#eaeef3";font.pixelSize:15}
+      MouseArea {anchors.fill:parent;onClicked:entry.togglePlay()}
+     }
+     Rectangle {x:parent.width-66;y:16;width:56;height:44;radius:12;color:"#222b34"
+      Text {anchors.centerIn:parent;text:"下一首";color:"#eaeef3";font.pixelSize:13}
+      MouseArea {anchors.fill:parent;onClicked:entry.nextTrack()}
+     }
+    }
+   }
+
+  Rectangle {id:allPage;objectName:"LmsAllListPage";anchors.fill:parent;visible:entry.allOpen;z:450000;color:"#101418"
+    MouseArea {anchors.fill:parent}
+    Rectangle {x:0;y:0;width:parent.width;height:100;color:"#14191e"
+     Text {x:24;y:27;text:entry.allMode==="albums"?"全部专辑":"全部播放列表";color:"#83dfc6";font.pixelSize:30;font.bold:true}
+     Text {x:24;y:66;text:entry.allMode==="albums"?("LMS · 共 "+(entry.allAlbumTotal||entry.allAlbums.length)+" 张"):("LMS · 共 "+entry.allPlaylists.length+" 个");color:"#a3acb8";font.pixelSize:15;font.letterSpacing:1}
+     Rectangle {objectName:"LmsAllBack";x:parent.width-106;y:40;width:82;height:56;radius:28;color:allBackHit.pressed?"#34424f":"#222b34"
+      Text {anchors.centerIn:parent;text:"返回";color:"#eaeef3";font.pixelSize:21}
+      MouseArea {id:allBackHit;anchors.fill:parent;onClicked:entry.closeAll()}
+     }
+    }
+    ListView {id:allList;objectName:"LmsAllList";x:24;y:116;width:432;height:parent.height-116;clip:true;spacing:8;model:entry.allMode==="albums"?entry.allAlbums:entry.allPlaylists
+     delegate: Rectangle {width:allList.width;height:entry.allMode==="albums"?72:58;radius:12;color:allHit.pressed?"#1e242b":"#171b20";border.width:1;border.color:"#28313a"
+      Rectangle {visible:entry.allMode==="albums";x:8;y:8;width:56;height:56;radius:8;color:"#222b34";Text {anchors.centerIn:parent;text:"♪";color:"#3a4652";font.pixelSize:26}}
+      Image {visible:entry.allMode==="albums";x:8;y:8;width:56;height:56;source:"";fillMode:Image.PreserveAspectCrop;asynchronous:true;cache:true}
+      Text {x:entry.allMode==="albums"?76:14;y:entry.allMode==="albums"?10:8;width:entry.allMode==="albums"?330:380;text:entry.allMode==="albums"?modelData.album:modelData.playlist;color:"#eaeef3";font.pixelSize:entry.allMode==="albums"?17:19;elide:Text.ElideRight}
+      Text {x:entry.allMode==="albums"?76:14;y:entry.allMode==="albums"?38:34;width:entry.allMode==="albums"?330:380;text:entry.allMode==="albums"?modelData.artist:"播放列表";color:"#a3acb8";font.pixelSize:13;elide:Text.ElideRight}
+      MouseArea {id:allHit;anchors.fill:parent;onClicked:entry.allMode==="albums"?entry.playAlbumId(modelData.id):entry.playPlaylistId(modelData.id)}
+     }
+     footer: Item {width:allList.width;height:(entry.allMode==="albums"&&entry.allAlbums.length<entry.allAlbumTotal)?70:0
+      Rectangle {x:0;y:10;width:parent.width;height:48;radius:14;color:"#1e242b";visible:parent.height>0
+       Text {anchors.centerIn:parent;text:entry.allLoading?"加载中…":"加载更多专辑";color:"#83dfc6";font.pixelSize:17}
+       MouseArea {anchors.fill:parent;enabled:!entry.allLoading;onClicked:entry.loadMoreAlbums()}
+      }
+     }
+    }
+   }
+
+   Rectangle {id:playerPage;objectName:"LmsPlayerPage";anchors.fill:parent;visible:entry.playerOpen;z:600000;color:"#101418"
+    MouseArea {anchors.fill:parent}
+    Rectangle {x:0;y:0;width:parent.width;height:100;color:"#14191e"
+     Text {x:24;y:27;text:"正在播放";color:"#83dfc6";font.pixelSize:30;font.bold:true}
+     Text {x:24;y:66;text:"LMS · NOW PLAYING";color:"#a3acb8";font.pixelSize:15;font.letterSpacing:1}
+     Rectangle {objectName:"LmsPlayerBack";x:parent.width-106;y:40;width:82;height:56;radius:28;color:playerBackHit.pressed?"#34424f":"#222b34"
+      Text {anchors.centerIn:parent;text:"返回";color:"#eaeef3";font.pixelSize:21}
+      MouseArea {id:playerBackHit;anchors.fill:parent;onClicked:entry.closePlayer()}
+     }
+    }
+    Rectangle {x:140;y:108;width:200;height:200;radius:14;color:"#171b20"
+     Text {anchors.centerIn:parent;text:"♪";color:"#3a4652";font.pixelSize:80}
+    }
+    Image {x:140;y:108;width:200;height:200;source:"";fillMode:Image.PreserveAspectCrop;asynchronous:true;cache:true}
+    Text {x:24;y:316;width:432;horizontalAlignment:Text.AlignHCenter;text:entry.lmsTitle||"—";color:"#eaeef3";font.pixelSize:24;font.bold:true;elide:Text.ElideRight}
+    Text {x:24;y:348;width:432;horizontalAlignment:Text.AlignHCenter;text:entry.lmsArtist||"未知艺术家";color:"#a3acb8";font.pixelSize:16;elide:Text.ElideRight}
+    Text {x:24;y:372;width:432;horizontalAlignment:Text.AlignHCenter;text:entry.lmsAlbum||"";color:"#68737f";font.pixelSize:13;elide:Text.ElideRight}
+    Rectangle {x:24;y:398;width:432;height:6;radius:3;color:"#28313a"
+     Rectangle {width:parent.width*Math.max(0,Math.min(1,entry.seekDragging?entry.seekPreview:(entry.lmsDuration>0?entry.lmsTime/entry.lmsDuration:0)));height:parent.height;radius:3;color:"#83dfc6"}
+    }
+    MouseArea {x:24;y:386;width:432;height:28;enabled:entry.lmsDuration>0;onPressed:{entry.seekDragging=true;entry.setSeekFromX(mouse.x,parent.width);}onPositionChanged:{if(pressed)entry.setSeekFromX(mouse.x,parent.width);}onReleased:entry.commitSeek()}
+    Text {x:24;y:408;text:entry.fmtTime(entry.seekDragging?entry.seekPreview*entry.lmsDuration:entry.lmsTime);color:"#a3acb8";font.pixelSize:13}
+    Text {x:parent.width-100;y:408;width:76;horizontalAlignment:Text.AlignRight;text:entry.fmtTime(entry.lmsDuration);color:"#a3acb8";font.pixelSize:13}
+    Rectangle {x:24;y:462;width:92;height:42;radius:21;color:"#222b34"
+     Text {anchors.centerIn:parent;text:entry.modeLabel();color:"#eaeef3";font.pixelSize:16}
+     MouseArea {anchors.fill:parent;onClicked:entry.cycleMode()}
+    }
+    Rectangle {x:144;y:454;width:56;height:56;radius:28;color:"#222b34"
+     Text {anchors.centerIn:parent;text:"上一首";color:"#eaeef3";font.pixelSize:12}
+     MouseArea {anchors.fill:parent;onClicked:entry.prevTrack()}
+    }
+    Rectangle {x:204;y:446;width:72;height:72;radius:36;color:"#83dfc6"
+     Text {anchors.centerIn:parent;text:entry.lmsMode==="play"?"暂停":"播放";color:"#10251d";font.pixelSize:18;font.bold:true}
+     MouseArea {anchors.fill:parent;onClicked:entry.togglePlay()}
+    }
+    Rectangle {x:284;y:454;width:56;height:56;radius:28;color:"#222b34"
+     Text {anchors.centerIn:parent;text:"下一首";color:"#eaeef3";font.pixelSize:12}
+     MouseArea {anchors.fill:parent;onClicked:entry.nextTrack()}
+    }
+    Rectangle {x:364;y:462;width:92;height:42;radius:21;color:"#222b34"
+     Text {anchors.centerIn:parent;text:"播放队列";color:"#eaeef3";font.pixelSize:16}
+     MouseArea {anchors.fill:parent;onClicked:{entry.queueOpen=true;entry.playerOpen=false;entry.pollUiStatus();}}
+    }
+    Rectangle {x:24;y:530;width:432;height:44;radius:14;color:"#171b20";opacity:entry.lmsVolumeReachable?1:0.55
+     Text {x:14;y:14;text:"音量";color:"#eaeef3";font.pixelSize:15}
+     Rectangle {x:68;y:16;width:286;height:12;radius:6;color:"#28313a"
+      Rectangle {width:parent.width*Math.max(0,Math.min(1,entry.lmsVolume/120));height:parent.height;radius:6;color:"#83dfc6"}
+      MouseArea {anchors.fill:parent;enabled:entry.lmsVolumeReachable;onPressed:{entry.volumeDragging=true;entry.setVolumeFromX(mouse.x,parent.width);}onPositionChanged:{if(pressed)entry.setVolumeFromX(mouse.x,parent.width);}onReleased:entry.volumeRelease()}
+     }
+     Text {x:parent.width-62;y:12;width:50;horizontalAlignment:Text.AlignRight;text:entry.lmsVolumeReachable?Math.round(entry.lmsVolume):"--";color:entry.lmsVolumeReachable?"#83dfc6":"#a3acb8";font.pixelSize:15}
+    }
+    Text {x:24;y:586;text:"歌词";color:"#83dfc6";font.pixelSize:16;font.letterSpacing:1}
+    ListView {id:lyricsList;objectName:"LmsLyricsList";x:24;y:608;width:432;height:184;clip:true;model:entry.lyricsLines;visible:entry.lyricsState==="ok"&&entry.lyricsLines.length>0;currentIndex:entry.lyricsIndex>=0?entry.lyricsIndex:0;spacing:2
+     onCurrentIndexChanged:{if(entry.lyricsSynced&&entry.lyricsIndex>=0)positionViewAtIndex(entry.lyricsIndex,ListView.Center);}
+     delegate: Text {width:lyricsList.width;height:34;text:modelData.text;horizontalAlignment:Text.AlignHCenter;verticalAlignment:Text.AlignVCenter;elide:Text.ElideRight;color:index===entry.lyricsIndex&&entry.lyricsSynced?"#83dfc6":"#a3acb8";font.pixelSize:index===entry.lyricsIndex&&entry.lyricsSynced?19:16}
+    }
+    Text {x:24;y:640;width:432;horizontalAlignment:Text.AlignHCenter;visible:entry.lyricsState!=="ok"||entry.lyricsLines.length===0;text:entry.lyricsState==="loading"?"歌词加载中…":(entry.lyricsState==="none"?"暂无歌词":"等待播放");color:"#a3acb8";font.pixelSize:18}
+
+    MouseArea {x:24;y:462;width:92;height:42;z:1000000;onClicked:entry.cycleMode()}
+    MouseArea {x:144;y:454;width:56;height:56;z:1000000;onClicked:entry.prevTrack()}
+    MouseArea {x:204;y:446;width:72;height:72;z:1000000;onClicked:entry.togglePlay()}
+    MouseArea {x:284;y:454;width:56;height:56;z:1000000;onClicked:entry.nextTrack()}
+    MouseArea {x:364;y:462;width:92;height:42;z:1000000;onClicked:{entry.queueOpen=true;entry.playerOpen=false;entry.pollUiStatus();}}
+    MouseArea {x:24;y:386;width:432;height:28;z:1000000;enabled:entry.lmsDuration>0;onPressed:{entry.seekDragging=true;entry.setSeekFromX(mouse.x,parent.width);}onPositionChanged:{if(pressed)entry.setSeekFromX(mouse.x,parent.width);}onReleased:entry.commitSeek()}
+    MouseArea {x:92;y:546;width:286;height:12;z:1000000;enabled:entry.lmsVolumeReachable;onPressed:{entry.volumeDragging=true;entry.setVolumeFromX(mouse.x,286);}onPositionChanged:{if(pressed)entry.setVolumeFromX(mouse.x,286);}onReleased:entry.volumeRelease()}   }
+
+   Rectangle {id:queuePage;objectName:"LmsQueuePage";anchors.fill:parent;visible:entry.queueOpen;z:500000;color:"#101418"
+    MouseArea {anchors.fill:parent}
+    Rectangle {x:0;y:0;width:parent.width;height:100;color:"#14191e"
+     Text {x:24;y:27;text:"播放队列";color:"#83dfc6";font.pixelSize:30;font.bold:true}
+     Text {x:24;y:66;text:"LMS · PLAY QUEUE";color:"#a3acb8";font.pixelSize:15;font.letterSpacing:1}
+     Rectangle {objectName:"LmsQueueBack";x:parent.width-106;y:40;width:82;height:56;radius:28;color:queueBackHit.pressed?"#34424f":"#222b34"
+      Text {anchors.centerIn:parent;text:"返回";color:"#eaeef3";font.pixelSize:21}
+      MouseArea {id:queueBackHit;anchors.fill:parent;onClicked:entry.closeQueue()}
+     }
+    }
+    ListView {id:queueList;objectName:"LmsQueueList";x:24;y:116;width:432;height:parent.height-116;clip:true;spacing:6;model:entry.lmsQueue
+     delegate: Rectangle {width:queueList.width;height:64;radius:12;color:parseInt(modelData["playlist index"],10)===entry.lmsCurIndex?"#1e2a2f":"#171b20";border.width:1;border.color:parseInt(modelData["playlist index"],10)===entry.lmsCurIndex?"#83dfc6":"#28313a"
+      Rectangle {x:8;y:8;width:46;height:48;radius:8;color:"#222b34";Text {anchors.centerIn:parent;text:"♪";color:"#3a4652";font.pixelSize:22}}
+      Image {x:8;y:8;width:46;height:48;source:"";fillMode:Image.PreserveAspectCrop;asynchronous:true;cache:true}
+      Text {x:64;y:8;width:300;text:modelData.title;color:"#eaeef3";font.pixelSize:17;elide:Text.ElideRight}
+      Text {x:64;y:32;width:300;text:(modelData.artist||"")+" · "+(modelData.album||"");color:"#a3acb8";font.pixelSize:13;elide:Text.ElideRight}
+      Text {x:parent.width-60;y:20;width:48;horizontalAlignment:Text.AlignRight;text:entry.fmtTime(modelData.duration);color:"#a3acb8";font.pixelSize:12}
+      MouseArea {anchors.fill:parent;onClicked:entry.playQueueIndex(parseInt(modelData["playlist index"],10))}
+     }
+    }
+    Text {x:24;y:200;width:432;horizontalAlignment:Text.AlignHCenter;visible:entry.lmsQueue.length===0;text:"队列为空";color:"#a3acb8";font.pixelSize:20}
+   }
+
   }
  }
 }

@@ -21,9 +21,10 @@ fi
 
 echo "==> libzx300_player_bridge.so"
 "$CXX" -std=c++17 -O2 -fPIC -shared -s \
-    -I"$ROOT/bridge" \
+    -I"$ROOT/bridge" -I/opt/zx300-toolchain/alsa/usr/include \
     "$ROOT/bridge/zx300_player_bridge.cpp" \
-    -L"$SONY_SYSROOT/lib" -L"$SONY_SYSROOT" -L"$SONY_LIBS" \
+    -L"$SONY_SYSROOT/lib" -L"$SONY_SYSROOT" -L"$SONY_LIBS" -L/opt/zx300-toolchain/alsa/usr/lib \
+    -lasound \
     -lPlayerServiceClient -lPlayerServiceClientUtil -lpstcore -ljson \
     -lc++ -lcxxrt -lpthread -ldl \
     -Wl,-rpath,/system/vendor/sony/lib:/system/lib \

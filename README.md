@@ -41,9 +41,20 @@ docs/LMS_PLAYER.md               详细设计与格式/验证说明
 scripts/build.sh                 构建脚本（adapter + bridge + bridge-ctl）
 ```
 
+## 设备端曲库 UI（2026-12-31）
+
+无头主页的“音乐”卡片可点击进入设备端曲库 UI，保持无头主页为默认入口：
+
+- 随机专辑、最近更新的专辑、播放列表、专辑；播放列表和专辑各有“全部”列表页。
+- 专辑/播放列表播放、播放页、顺序/随机/循环三种播放模式、播放队列。
+- 播放页支持进度跳转（seek）、上一首/下一首、暂停/继续、音量条、歌词显示；歌词来自 LMS MusicArtistInfo 插件 `musicartistinfo lyrics`（有 LRC 会解析同步）。
+- 无头主页也有音量条；有线走库存 ALSA master volume（0-120），蓝牙走原有路径。
+- 曲库里的封面目前用占位符，未加载远程封面图，避免旧设备上大量远程图片导致应用内存问题；后续如需封面，先做小尺寸异步加载和真机稳定性验证。
+- 页面返回按钮已下移到 y=40，以避开顶部在 ADB 合成触摸下不响应的区域。
+
 ## 与 ZX300 Remix 的关系
 
-**ZX300 Remix 主仓库自 2026-12-31 的 `31ea769` 起已移除 LMS 代码和入口**（`lms-player`、`SonyLmsEntry.qml`、`docs/LMS_PLAYER.md`、`sony-cloud-entry.sh` 启动块、QML 构建注入、bridge 的 `format=<ext>` 支持）。本仓库是 LMS 代码的独立归属。当前设备仍保留 LMS 安装，且 `sony-cloud-body.js` 已更新为 Remix `b77fae4` 宿主 + 本仓库当前 QML 的构建结果（SHA-256 `3e14a88816f9507bca7fd49cab2bafb9b7a4f0ca7ec99e2a5d173268e013063e`），其中包含本仓库最新设置页/音效/WiFi 代码。
+**ZX300 Remix 主仓库自 2026-12-31 的 `31ea769` 起已移除 LMS 代码和入口**（`lms-player`、`SonyLmsEntry.qml`、`docs/LMS_PLAYER.md`、`sony-cloud-entry.sh` 启动块、QML 构建注入、bridge 的 `format=<ext>` 支持）。本仓库是 LMS 代码的独立归属。当前设备仍保留 LMS 安装，且 `sony-cloud-body.js` 已更新为 Remix `b77fae4` 宿主 + 本仓库当前 QML 的构建结果（SHA-256 `2dc233e3650a7d5f7c2b9dad6f7ee62eafb47b3ce90529511ab2faa09a0d4622`），其中包含本仓库最新设置页/音效/WiFi/曲库代码。
 
 本仓库不重新实现 Remix 基础，设备上仍需要有：
 
@@ -79,8 +90,8 @@ sh scripts/build.sh
 参考设备上当前部署的产物（供比对；换工具链/源码后哈希可能不同）：
 
 - `lms-player`：255,560 字节，SHA-256 `e4705d95e5cfd192449d669ee7e60015a54d488b584f1b6fb6848118dedb2b37`
-- `libzx300_player_bridge.so`：316,444 字节，SHA-256 `135a5ac1e26bfafa00fb687cd8f9396144bd203ec3fa0af16d6bcb59e604673f`
-- `sony-cloud-body.js`：503,191 字节，SHA-256 `3e14a88816f9507bca7fd49cab2bafb9b7a4f0ca7ec99e2a5d173268e013063e`（不在本仓库；由 Remix `b77fae4` 宿主 + 本仓库 QML 构建）
+- `libzx300_player_bridge.so`：818,532 字节，SHA-256 `9a4989862aa706239dc4d6cacef411cd732c9ec5d11a5456dc46b65ed2c2ff30`
+- `sony-cloud-body.js`：536,680 字节，SHA-256 `2dc233e3650a7d5f7c2b9dad6f7ee62eafb47b3ce90529511ab2faa09a0d4622`（不在本仓库；由 Remix `b77fae4` 宿主 + 本仓库 QML 构建）
 
 ## 安装
 
@@ -108,7 +119,7 @@ adb reboot
 - 播放器名：`ZX300A-LMS`；MAC：`02:08:22:94:c9:fc`（SlimProto device id 12）。
 - 默认 LMS 地址：`192.168.1.186:3483`（源码/QML 默认值）；可用 `lms-player <host> [port]` 指定。修改默认值后可同步调整入口页显示的服务器地址。
 - 控制端：手机 xTune、LMS Web、Daphile 等一切能控制 LMS 播放器的工具。
-- 本设备只提供 LMS 连接/播放状态页；曲库浏览、选曲和队列在控制端完成。
+- 本设备现在提供 LMS 连接/播放状态页，以及设备端曲库浏览、播放页、播放队列和歌词；手机 xTune / LMS Web 仍可远程控制。
 - 进入入口页会按需连接已保存 WiFi，离开即断开；开机不自动联网。
 
 ## 格式
