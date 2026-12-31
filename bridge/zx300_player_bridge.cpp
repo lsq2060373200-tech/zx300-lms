@@ -346,6 +346,68 @@ extern "C" int bridge_change(void *self, pl::playstate_t state) {
     return rc;
 }
 
+using NextFn = int (*)(void *);
+using PrevFn = int (*)(void *, const pl::PrevTrackOption *);
+using PrevGroupFn = int (*)(void *, const pl::PrevGroupOption *);
+static NextFn g_real_next = nullptr;
+static PrevFn g_real_prev = nullptr;
+static NextFn g_real_next_group = nullptr;
+static PrevGroupFn g_real_prev_group = nullptr;
+
+extern "C" int bridge_next(void *) __asm__("_ZN3pst8services13playerservice14PlayController9NextTrackEv");
+extern "C" int bridge_next(void *self) {
+    if (!g_real_next) g_real_next = reinterpret_cast<NextFn>(dlsym(
+        RTLD_NEXT, "_ZN3pst8services13playerservice14PlayController9NextTrackEv"));
+    if (g_cloud.load() && !g_bridge_call) {
+        logline("BLOCK stock NextTrack while cloud active");
+        return 0;
+    }
+    int rc = g_real_next ? g_real_next(self) : -1;
+    logline("stock NextTrack rc=%d cloud=%d", rc, g_cloud.load() ? 1 : 0);
+    return rc;
+}
+
+extern "C" int bridge_prev(void *, const pl::PrevTrackOption *)
+    __asm__("_ZN3pst8services13playerservice14PlayController9PrevTrackEPKNS_11playservice15PrevTrackOptionE");
+extern "C" int bridge_prev(void *self, const pl::PrevTrackOption *opt) {
+    if (!g_real_prev) g_real_prev = reinterpret_cast<PrevFn>(dlsym(
+        RTLD_NEXT, "_ZN3pst8services13playerservice14PlayController9PrevTrackEPKNS_11playservice15PrevTrackOptionE"));
+    if (g_cloud.load() && !g_bridge_call) {
+        logline("BLOCK stock PrevTrack while cloud active");
+        return 0;
+    }
+    int rc = g_real_prev ? g_real_prev(self, opt) : -1;
+    logline("stock PrevTrack rc=%d cloud=%d", rc, g_cloud.load() ? 1 : 0);
+    return rc;
+}
+
+extern "C" int bridge_next_group(void *) __asm__("_ZN3pst8services13playerservice14PlayController9NextGroupEv");
+extern "C" int bridge_next_group(void *self) {
+    if (!g_real_next_group) g_real_next_group = reinterpret_cast<NextFn>(dlsym(
+        RTLD_NEXT, "_ZN3pst8services13playerservice14PlayController9NextGroupEv"));
+    if (g_cloud.load() && !g_bridge_call) {
+        logline("BLOCK stock NextGroup while cloud active");
+        return 0;
+    }
+    int rc = g_real_next_group ? g_real_next_group(self) : -1;
+    logline("stock NextGroup rc=%d cloud=%d", rc, g_cloud.load() ? 1 : 0);
+    return rc;
+}
+
+extern "C" int bridge_prev_group(void *, const pl::PrevGroupOption *)
+    __asm__("_ZN3pst8services13playerservice14PlayController9PrevGroupEPKNS_11playservice15PrevGroupOptionE");
+extern "C" int bridge_prev_group(void *self, const pl::PrevGroupOption *opt) {
+    if (!g_real_prev_group) g_real_prev_group = reinterpret_cast<PrevGroupFn>(dlsym(
+        RTLD_NEXT, "_ZN3pst8services13playerservice14PlayController9PrevGroupEPKNS_11playservice15PrevGroupOptionE"));
+    if (g_cloud.load() && !g_bridge_call) {
+        logline("BLOCK stock PrevGroup while cloud active");
+        return 0;
+    }
+    int rc = g_real_prev_group ? g_real_prev_group(self, opt) : -1;
+    logline("stock PrevGroup rc=%d cloud=%d", rc, g_cloud.load() ? 1 : 0);
+    return rc;
+}
+
 static void status_reply(int fd) {
     void *target = g_target.load();
     bool cloud = g_cloud.load();
