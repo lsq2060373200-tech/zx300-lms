@@ -416,17 +416,33 @@ static std::string lms_rpc(const std::string &command) {
 // Physical side buttons arrive on the WMPORT input device as standard media
 // keys.  The stock app's own play-state changes are blocked by the bridge while
 // LMS owns the engine, so forward these keys to LMS explicitly.
-static void lms_media_key(int code) {
+static long long g_last_key_ms[3] = {0, 0, 0};
+static long long lms_monotonic_ms() {
+    struct timespec ts {};
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+static void lms_media_key(int code, bool force_active = false) {
     bool is_playpause = (code == KEY_PLAYPAUSE || code == KEY_ENTER);
     bool is_next = (code == KEY_NEXTSONG || code == KEY_RIGHT);
     bool is_previous = (code == KEY_PREVIOUSSONG || code == KEY_LEFT);
     if (!is_playpause && !is_next && !is_previous)
         return;
-    int cur = 0, dur = 0, cloud = 0, paused = 0;
-    if (!bridge_status(&cur, &dur, &cloud, &paused) || !cloud) {
-        logf_("hardware key %d ignored (LMS not active)", code);
+    if (!force_active) {
+        int cur = 0, dur = 0, cloud = 0, paused = 0;
+        if (!bridge_status(&cur, &dur, &cloud, &paused) || !cloud) {
+            logf_("hardware key %d ignored (LMS not active)", code);
+            return;
+        }
+    }
+    int action = is_playpause ? 0 : (is_next ? 1 : 2);
+    long long now = lms_monotonic_ms();
+    if (now - g_last_key_ms[action] < 350) {
+        logf_("hardware key %d debounced (%lld ms)", code, now - g_last_key_ms[action]);
         return;
     }
+    g_last_key_ms[action] = now;
     if (is_playpause) {
         std::string status = lms_rpc("[\"status\",\"-\",\"1\",\"tags:u\"]");
         std::string mode = lms_json_string(status, "mode");
@@ -460,9 +476,20 @@ static int open_input_device(const char *wanted) {
     return -1;
 }
 
+static bool lms_media_code(int code) {
+    return code == KEY_PLAYPAUSE || code == KEY_NEXTSONG || code == KEY_PREVIOUSSONG ||
+           code == KEY_ENTER || code == KEY_RIGHT || code == KEY_LEFT;
+}
+
 static void key_input_thread(const char *wanted) {
     logf_("%s key thread starting", wanted);
     int fd = -1;
+    int forward_fd = -1;
+    bool grabbed = false;
+    bool cloud = false;
+    bool warned_forward = false;
+    uint64_t last_check = 0;
+    uint64_t cloud_false_since = 0;
     while (!g_stop) {
         if (fd < 0) {
             fd = open_input_device(wanted);
@@ -470,22 +497,83 @@ static void key_input_thread(const char *wanted) {
                 nap_ms(1000);
                 continue;
             }
+            grabbed = false;
             logf_("%s key input opened", wanted);
         }
+        if (forward_fd < 0) {
+            forward_fd = open("/dev/input/event0", O_WRONLY);
+            if (forward_fd < 0 && !warned_forward) {
+                warned_forward = true;
+                logf_("%s cannot open forward device /dev/input/event0 errno=%d; stock keys not isolated", wanted, errno);
+            }
+        }
+        uint64_t now = now_ms();
+        if (now - last_check >= 250) {
+            last_check = now;
+            int cur = 0, dur = 0, is_cloud = 0, paused = 0;
+            if (bridge_status(&cur, &dur, &is_cloud, &paused)) {
+                if (is_cloud) {
+                    cloud = true;
+                    cloud_false_since = 0;
+                } else if (cloud) {
+                    if (!cloud_false_since) cloud_false_since = now;
+                    if (now - cloud_false_since >= 3000) cloud = false;
+                }
+                if (cloud && !grabbed && forward_fd >= 0) {
+                    if (ioctl(fd, EVIOCGRAB, 1) == 0) {
+                        grabbed = true;
+                        logf_("%s grabbed for LMS", wanted);
+                    }
+                } else if (!cloud && grabbed) {
+                    ioctl(fd, EVIOCGRAB, 0);
+                    grabbed = false;
+                    logf_("%s released", wanted);
+                }
+            }
+        }
+        struct pollfd pfd;
+        pfd.fd = fd;
+        pfd.events = POLLIN;
+        pfd.revents = 0;
+        int pr = poll(&pfd, 1, 200);
+        if (pr < 0) {
+            if (errno == EINTR) continue;
+            close(fd);
+            fd = -1;
+            grabbed = false;
+            nap_ms(500);
+            continue;
+        }
+        if (pr == 0) continue;
         struct input_event ev;
         ssize_t n = read(fd, &ev, sizeof ev);
         if (n == (ssize_t)sizeof ev) {
-            if (ev.type == EV_KEY && ev.value == 1)
-                lms_media_key(ev.code);
+            bool media = (ev.type == EV_KEY && lms_media_code(ev.code));
+            if (media) {
+                if (cloud && ev.value == 1) lms_media_key(ev.code, grabbed);
+                continue;
+            }
+            if (grabbed && forward_fd >= 0) {
+                if (write(forward_fd, &ev, sizeof ev) != (ssize_t)sizeof ev) {
+                    logf_("%s forward write failed errno=%d; releasing grab", wanted, errno);
+                    ioctl(fd, EVIOCGRAB, 0);
+                    grabbed = false;
+                    close(forward_fd);
+                    forward_fd = -1;
+                }
+            }
         } else if (n < 0 && errno == EINTR) {
             continue;
         } else {
             close(fd);
             fd = -1;
+            grabbed = false;
             nap_ms(500);
         }
     }
+    if (grabbed && fd >= 0) ioctl(fd, EVIOCGRAB, 0);
     if (fd >= 0) close(fd);
+    if (forward_fd >= 0) close(forward_fd);
 }
 
 static std::string url_extension(const std::string &url) {

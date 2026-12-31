@@ -337,8 +337,8 @@ extern "C" int bridge_change(void *self, pl::playstate_t state) {
             "_ZN3pst8services13playerservice14PlayController15ChangePlayStateENS_11playservice11playstate_tE"));
     }
     if (g_cloud.load() && !g_bridge_call) {
-        logline("BLOCK stock ChangePlayState(%d)", (int)state);
-        return 0;
+        logline("BLOCK stock ChangePlayState(%d) -> failure", (int)state);
+        return 1;
     }
     int rc = g_real_change ? g_real_change(self, state) : -1;
     logline("ChangePlayState(%d) rc=%d bridge=%d cloud=%d", (int)state, rc,
@@ -405,6 +405,36 @@ extern "C" int bridge_prev_group(void *self, const pl::PrevGroupOption *opt) {
     }
     int rc = g_real_prev_group ? g_real_prev_group(self, opt) : -1;
     logline("stock PrevGroup rc=%d cloud=%d", rc, g_cloud.load() ? 1 : 0);
+    return rc;
+}
+
+using SuspendFn = int (*)(void *);
+static SuspendFn g_real_suspend = nullptr;
+static SuspendFn g_real_resume = nullptr;
+
+extern "C" int bridge_suspend(void *) __asm__("_ZN3pst8services13playerservice14PlayController7SuspendEv");
+extern "C" int bridge_suspend(void *self) {
+    if (!g_real_suspend) g_real_suspend = reinterpret_cast<SuspendFn>(dlsym(
+        RTLD_NEXT, "_ZN3pst8services13playerservice14PlayController7SuspendEv"));
+    if (g_cloud.load() && !g_bridge_call) {
+        logline("BLOCK stock Suspend while cloud active -> failure");
+        return 1;
+    }
+    int rc = g_real_suspend ? g_real_suspend(self) : -1;
+    logline("stock Suspend rc=%d cloud=%d", rc, g_cloud.load() ? 1 : 0);
+    return rc;
+}
+
+extern "C" int bridge_resume(void *) __asm__("_ZN3pst8services13playerservice14PlayController6ResumeEv");
+extern "C" int bridge_resume(void *self) {
+    if (!g_real_resume) g_real_resume = reinterpret_cast<SuspendFn>(dlsym(
+        RTLD_NEXT, "_ZN3pst8services13playerservice14PlayController6ResumeEv"));
+    if (g_cloud.load() && !g_bridge_call) {
+        logline("BLOCK stock Resume while cloud active -> failure");
+        return 1;
+    }
+    int rc = g_real_resume ? g_real_resume(self) : -1;
+    logline("stock Resume rc=%d cloud=%d", rc, g_cloud.load() ? 1 : 0);
     return rc;
 }
 

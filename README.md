@@ -51,7 +51,7 @@ scripts/build.sh                 构建脚本（adapter + bridge + bridge-ctl）
 - 卡片和列表文字同步放大：专辑卡片标题/艺术家 16/13，歌单与搜索行标题 20/19、副标题 14，曲库各分区标题 19，列表行高相应增加。
 - 播放页使用 400px 封面、放大后的播放/上一首/下一首/模式/队列按键，音量条贴底；歌词移到封面上，以半透明深色层显示并保留同步高亮；点封面切换显示/隐藏，默认隐藏（每次进入 LMS 页面重置）。歌词请求带 `timestamps:1`（要求 LMS 返回带时间戳歌词；本机 Daphile 的 MusicArtistInfo 插件可返回带时间戳 LRC）。
 - 最近更新/全部专辑/搜索的分页页码可点击；点击后弹出数字键盘，输入页码跳转（超出页数会夹到最后一页）。播放列表仍 10 条/页。
-- 实体媒体键：`lms-player` 监听实际机身按键设备 `icx_key`（`KEY_ENTER`=暂停/播放、`KEY_RIGHT`=下一首、`KEY_LEFT`=上一首）以及 `WMPORT`（`KEY_PLAYPAUSE` / `KEY_NEXTSONG` / `KEY_PREVIOUSSONG`），在 LMS 活跃时转发为 LMS 暂停/播放、下一首、上一首。bridge 同时在 cloud 活跃时拦截库存的 `NextTrack`/`PrevTrack`/`NextGroup`/`PrevGroup`（以及 `ChangePlayState`），避免机身键同时拖动库存播放器、导致原生系统音频也切歌。普通系统音量键不受影响；LMS 不活跃时不拦截，仍由库存播放器处理。
+- 实体媒体键：`lms-player` 监听实际机身按键设备 `icx_key`（`KEY_ENTER`=暂停/播放、`KEY_RIGHT`=下一首、`KEY_LEFT`=上一首）和 `WMPORT`（`KEY_PLAYPAUSE` / `KEY_NEXTSONG` / `KEY_PREVIOUSSONG`）。LMS 活跃时会对这两个设备做 `EVIOCGRAB` 独占，库存播放器/daemon 不再收到媒体键，避免原生系统音频也跳或暂停/播放感觉重复；非媒体键转发到 `/dev/input/event0`，保持音量/Home/Back/HOLD 等输入路径。抓取在换曲/cloud 短暂抖动时保留 3 秒再释放，并做 350ms 同键去抖。bridge 同时在 cloud 活跃时拦截库存 `ChangePlayState`（返回失败）、`Suspend`/`Resume`、`NextTrack`/`PrevTrack`/`NextGroup`/`PrevGroup`；LMS 不活跃时全部透传。
 - 无头主页也保留音量条。
 - 搜索模式：专辑 / 艺术家 / 单曲三个分类，每页 10 条；专辑结果进入专辑详情，艺术家进入艺术家页（专辑 + 单曲），单曲直接播放。设备没有系统输入法，搜索键盘内置拼音候选表和英文模式；拼音候选表基于当前曲库汉字生成（当前库外的生僻字可能不在候选表），目前没有假名/其他文字的专用输入键盘。
 - 页面返回按钮已下移到 y=40，以避开顶部在 ADB 合成触摸下不响应的区域。
@@ -93,8 +93,8 @@ sh scripts/build.sh
 
 参考设备上当前部署的产物（供比对；换工具链/源码后哈希可能不同）：
 
-- `lms-player`：260,408 字节，SHA-256 `43ffbc19bc8de8d0a8972731a23fdf18f22997c1193fa5a82f80601c95db082d`
-- `libzx300_player_bridge.so`：820,564 字节，SHA-256 `daa2c4b37618346ec28ea85a54dc7a8455f5b3a59b3b2ee774bdec022677ea9a`
+- `lms-player`：262,028 字节，SHA-256 `4f59ffc61adf827754f7806a76c01fc14fe16f799239028305889f4725ab672d`
+- `libzx300_player_bridge.so`：821,524 字节，SHA-256 `4fe0a07b01bbe09506e30ccac773ab5355f942ccc2711b8d8cb15ce8875e30b9`
 - `sony-cloud-body.js`：613,342 字节，SHA-256 `bf7245f341d4e9b45f8d542b864b5e1993775eb569091555bdb8a7b787666776`（不在本仓库；由 Remix `b77fae4` 宿主 + 本仓库 QML 构建）
 
 ## 安装
