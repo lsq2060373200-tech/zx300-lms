@@ -43,7 +43,7 @@ scripts/build.sh                 构建脚本（adapter + bridge + bridge-ctl）
 
 ## 与 ZX300 Remix 的关系
 
-**ZX300 Remix 主仓库自 2026-12-31 的 `31ea769` 起已移除 LMS 代码和入口**（`lms-player`、`SonyLmsEntry.qml`、`docs/LMS_PLAYER.md`、`sony-cloud-entry.sh` 启动块、QML 构建注入、bridge 的 `format=<ext>` 支持）。本仓库是 LMS 代码的独立归属。当前设备仍保留 LMS 安装，且 `sony-cloud-body.js` 已更新为 Remix `b77fae4` 宿主 + 本仓库当前 QML 的构建结果（SHA-256 `5ff7d856aae45e52f7e5d4372656772cc8bf52d068a9f90caf6f2888699e0b4d`），其中包含本仓库最新设置页/音效/WiFi 代码。
+**ZX300 Remix 主仓库自 2026-12-31 的 `31ea769` 起已移除 LMS 代码和入口**（`lms-player`、`SonyLmsEntry.qml`、`docs/LMS_PLAYER.md`、`sony-cloud-entry.sh` 启动块、QML 构建注入、bridge 的 `format=<ext>` 支持）。本仓库是 LMS 代码的独立归属。当前设备仍保留 LMS 安装，且 `sony-cloud-body.js` 已更新为 Remix `b77fae4` 宿主 + 本仓库当前 QML 的构建结果（SHA-256 `3e14a88816f9507bca7fd49cab2bafb9b7a4f0ca7ec99e2a5d173268e013063e`），其中包含本仓库最新设置页/音效/WiFi 代码。
 
 本仓库不重新实现 Remix 基础，设备上仍需要有：
 
@@ -80,7 +80,7 @@ sh scripts/build.sh
 
 - `lms-player`：255,560 字节，SHA-256 `e4705d95e5cfd192449d669ee7e60015a54d488b584f1b6fb6848118dedb2b37`
 - `libzx300_player_bridge.so`：316,444 字节，SHA-256 `135a5ac1e26bfafa00fb687cd8f9396144bd203ec3fa0af16d6bcb59e604673f`
-- `sony-cloud-body.js`：502,815 字节，SHA-256 `5ff7d856aae45e52f7e5d4372656772cc8bf52d068a9f90caf6f2888699e0b4d`（不在本仓库；由 Remix `b77fae4` 宿主 + 本仓库 QML 构建）
+- `sony-cloud-body.js`：503,191 字节，SHA-256 `3e14a88816f9507bca7fd49cab2bafb9b7a4f0ca7ec99e2a5d173268e013063e`（不在本仓库；由 Remix `b77fae4` 宿主 + 本仓库 QML 构建）
 
 ## 安装
 

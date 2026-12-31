@@ -64,7 +64,7 @@ LMS 入口 QML `qml/SonyLmsEntry.qml` 需注入到 `sony-cloud-body.js`；`sony-
 
 - `/system/vendor/rockbox-zx300/network/lms-player`（255,560 字节，SHA-256 `e4705d95e5cfd192449d669ee7e60015a54d488b584f1b6fb6848118dedb2b37`）
 - `/system/vendor/rockbox-zx300/libzx300_player_bridge.so`（316,444 字节，SHA-256 `135a5ac1e26bfafa00fb687cd8f9396144bd203ec3fa0af16d6bcb59e604673f`；`TAKEOVER <url> format=<ext> [start=<ms>] [source=lms|cloud]`；三份 FX 档案）
-- `/system/vendor/rockbox-zx300/sony-cloud-body.js`（由 Remix `b77fae4` 宿主 + 当前 `qml/SonyLmsEntry.qml` 构建，含入口/设置页/音效/WiFi；本仓库不安装，SHA-256 `5ff7d856aae45e52f7e5d4372656772cc8bf52d068a9f90caf6f2888699e0b4d`）
+- `/system/vendor/rockbox-zx300/sony-cloud-body.js`（由 Remix `b77fae4` 宿主 + 当前 `qml/SonyLmsEntry.qml` 构建，含入口/设置页/音效/WiFi；本仓库不安装，SHA-256 `3e14a88816f9507bca7fd49cab2bafb9b7a4f0ca7ec99e2a5d173268e013063e`）
 - `/system/vendor/rockbox-zx300/sony-cloud-entry.sh`（Remix 基础件；本仓库不安装，参考 SHA-256 `94f5ae3fe4c8dd55b7d6b5de8f8bd1fd31b6504c146cff35d728b6d17d9c6e52`）
 
 拆分前由 `sony-cloud-entry.sh` 在 QML 注入时启动 `lms-player`；Remix `31ea769` 之后该启动块已移除。adapter 只连接 LMS 地址/端口，不主动请求 WiFi。页面关闭后 WiFi 断开，adapter 继续等待下一次连接。
@@ -97,4 +97,5 @@ LMS 入口 QML `qml/SonyLmsEntry.qml` 需注入到 `sony-cloud-body.js`；`sony-
 - 状态页不是曲库浏览页；曲库选择、队列和下一首仍用手机 xTune 或 LMS Web。
 - 页面 WiFi 控制复用 `zxdav` 的本地接口；如果禁用 `zxdav`/文件共享服务，页面不会自动联网，需要先恢复该服务。
 - 当前 `sony-cloud-body.js` 是 Remix `b77fae4` 宿主 + 本仓库 QML 的生成件；Remix `31ea769` 已移除 LMS 注入，直接重建 Remix 不会生成带 LMS 入口的 body。本仓库不保存该生成件。
-- 设置页/音效页的返回按钮在 ADB 合成触摸测试中未能可靠触发（页面内 DSEE 开关可触发），真机手指点击仍需确认；若返回不灵敏，下一步应把返回按钮移到页面中段可点区。WiFi 密码键盘同样只做了包内含/布局检查，未完成真实联网验证。
+- 满屏布局：主页/音效/WiFi 均使用紧凑头部（height 100）和全屏内容。音效 Flickable 从 y=116 铺到屏幕底部，WiFi 列表从 y=210 铺到底部，密码键盘从 y=300 铺到底部；之前为避开 native 顶/底区域而做的高头部/短内容已撤掉。
+- 返回按钮现在位于各页顶部 y=22；在 ADB 合成触摸测试中未能可靠触发（页面内 DSEE 开关可触发），真机手指仍需确认。若真机也不灵敏，可在页面中段增加浮动返回按钮，不建议恢复大顶部空栏。WiFi 密码键盘同样只做了布局检查，未完成真实联网验证。

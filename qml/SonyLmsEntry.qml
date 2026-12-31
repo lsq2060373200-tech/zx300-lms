@@ -369,46 +369,49 @@ Rectangle {
   Rectangle {
    id:lmsPage;objectName:"SonyLmsPage";anchors.fill:parent;z:100000;color:"#101418"
    MouseArea {anchors.fill:parent}
-   Rectangle {x:0;y:0;width:parent.width;height:174;color:"#14191e"
+   Rectangle {x:0;y:0;width:parent.width;height:100;color:"#14191e"
     Text {x:24;y:27;text:"LMS";color:"#83dfc6";font.pixelSize:30;font.bold:true}
     Text {x:24;y:66;text:"WALKMAN · ZX300 · SlimProto";color:"#a3acb8";font.pixelSize:15;font.letterSpacing:1}
-
+    Rectangle {objectName:"LmsClose";x:parent.width-106;y:22;width:82;height:56;radius:28;color:closeHit.pressed?"#34424f":"#222b34"
+     Text {anchors.centerIn:parent;text:"返回";color:"#eaeef3";font.pixelSize:21}
+     MouseArea {id:closeHit;anchors.fill:parent;onClicked:entry.closePage()}
+    }
    }
-   Text {objectName:"LmsState";x:24;y:200;width:parent.width-150;text:entry.statusLabel;color:"#eaeef3";font.pixelSize:26;font.bold:true;elide:Text.ElideRight}
-   Text {objectName:"LmsDetail";x:24;y:238;width:parent.width-48;text:entry.statusDetail||"等待 ZX300A-LMS 注册";color:"#a3acb8";font.pixelSize:17;wrapMode:Text.Wrap}
-   Rectangle {objectName:"LmsClose";x:parent.width-106;y:200;width:82;height:56;radius:28;color:closeHit.pressed?"#34424f":"#222b34"
-    Text {anchors.centerIn:parent;text:"返回";color:"#eaeef3";font.pixelSize:21}
-    MouseArea {id:closeHit;anchors.fill:parent;onClicked:entry.closePage()}
+   Text {objectName:"LmsState";x:24;y:128;width:parent.width-48;text:entry.statusLabel;color:"#eaeef3";font.pixelSize:26;font.bold:true;elide:Text.ElideRight}
+   Text {objectName:"LmsDetail";x:24;y:168;width:parent.width-48;text:entry.statusDetail||"等待 ZX300A-LMS 注册";color:"#a3acb8";font.pixelSize:17;wrapMode:Text.Wrap}
+   Rectangle {x:24;y:218;width:parent.width-48;height:112;radius:16;color:"#171b20";border.width:1;border.color:"#28313a"
+    Text {x:18;y:14;width:parent.width-36;text:"播放器";color:"#83dfc6";font.pixelSize:16;font.letterSpacing:1}
+    Text {x:18;y:40;width:parent.width-36;text:"ZX300A-LMS";color:"#eaeef3";font.pixelSize:25;font.bold:true}
+    Text {x:18;y:78;width:parent.width-36;text:"服务器  "+(entry.statusServer||"192.168.1.186:3483");color:"#a3acb8";font.pixelSize:17;elide:Text.ElideRight}
    }
-   Text {x:24;y:274;width:parent.width-48;text:"ZX300A-LMS · 服务器 "+(entry.statusServer||"192.168.1.186:3483");color:"#a3acb8";font.pixelSize:15;elide:Text.ElideRight}
-   Text {x:24;y:304;text:"设置";color:"#83dfc6";font.pixelSize:16;font.letterSpacing:1}
-   Rectangle {objectName:"LmsFxRow";x:24;y:330;width:parent.width-48;height:80;radius:16;color:fxRowHit.pressed?"#1e242b":"#171b20";border.width:1;border.color:"#28313a"
-    Text {x:18;y:8;text:"音效";color:"#eaeef3";font.pixelSize:24;font.bold:true}
-    Text {x:18;y:34;width:parent.width-130;text:entry.fxSummary();color:entry.fxReachable?"#83dfc6":"#a3acb8";font.pixelSize:15;elide:Text.ElideRight}
-    Text {x:18;y:55;width:parent.width-130;text:"Sony 原生音效 · 与主系统、网易云分开保存";color:"#a3acb8";font.pixelSize:12;elide:Text.ElideRight}
-    Rectangle {x:parent.width-104;y:20;width:86;height:38;radius:19;color:"#222b34"
+   Text {x:24;y:344;width:parent.width-48;color:"#a3acb8";font.pixelSize:17;wrapMode:Text.Wrap
+    text:"在手机 xTune 或 LMS Web 里选择 ZX300A-LMS 播放。"
+   }
+   Text {x:24;y:386;text:"设置";color:"#83dfc6";font.pixelSize:16;font.letterSpacing:1}
+   Rectangle {objectName:"LmsFxRow";x:24;y:412;width:parent.width-48;height:86;radius:16;color:fxRowHit.pressed?"#1e242b":"#171b20";border.width:1;border.color:"#28313a"
+    Text {x:18;y:10;text:"音效";color:"#eaeef3";font.pixelSize:24;font.bold:true}
+    Text {x:18;y:42;width:parent.width-130;text:entry.fxSummary();color:entry.fxReachable?"#83dfc6":"#a3acb8";font.pixelSize:15;elide:Text.ElideRight}
+    Text {x:18;y:63;width:parent.width-130;text:"Sony 原生音效 · 与主系统、网易云分开保存";color:"#a3acb8";font.pixelSize:12;elide:Text.ElideRight}
+    Rectangle {x:parent.width-104;y:24;width:86;height:38;radius:19;color:"#222b34"
      Text {anchors.centerIn:parent;text:"打开";color:"#eaeef3";font.pixelSize:17}
     }
     MouseArea {id:fxRowHit;anchors.fill:parent;onClicked:{entry.fxPageOpen=true;entry.readFx();}}
    }
-   Rectangle {objectName:"LmsWifiBar";x:24;y:422;width:parent.width-48;height:54;radius:16;color:"#171b20"
+   Rectangle {objectName:"LmsWifiBar";x:24;y:512;width:parent.width-48;height:58;radius:16;color:"#171b20"
     Text {objectName:"LmsWifiText";x:14;anchors.verticalCenter:parent.verticalCenter;width:parent.width-204;text:entry.wifiText;color:entry.wifiUp?"#83dfc6":"#c8c4d0";font.pixelSize:17;elide:Text.ElideRight}
-    Rectangle {objectName:"LmsWifiChoose";x:parent.width-188;y:10;width:78;height:34;radius:17;color:wifiChooseHit.pressed?"#34424f":"#222b34"
+    Rectangle {objectName:"LmsWifiChoose";x:parent.width-188;y:12;width:78;height:34;radius:17;color:wifiChooseHit.pressed?"#34424f":"#222b34"
      Text {anchors.centerIn:parent;text:"选择";color:"#eaeef3";font.pixelSize:16}
      MouseArea {id:wifiChooseHit;anchors.fill:parent;enabled:entry.key!==""&&entry.pageOpen;onClicked:entry.openWifiPage()}
     }
-    Rectangle {objectName:"LmsWifiToggle";x:parent.width-98;y:10;width:86;height:34;radius:17;color:wifiHit.pressed?"#34424f":"#222b34"
+    Rectangle {objectName:"LmsWifiToggle";x:parent.width-98;y:12;width:86;height:34;radius:17;color:wifiHit.pressed?"#34424f":"#222b34"
      Text {anchors.centerIn:parent;text:entry.wifiUp?"断开":(entry.wifiWanted?"取消":"连接");color:"#eaeef3";font.pixelSize:16}
      MouseArea {id:wifiHit;anchors.fill:parent;enabled:!entry.wifiPending&&entry.key!==""&&entry.pageOpen;onClicked:entry.toggleWifi()}
     }
    }
-   Text {x:24;y:494;width:parent.width-48;color:"#c8c4d0";font.pixelSize:15;lineHeight:1.35;wrapMode:Text.Wrap
-    text:"在手机 xTune 或 LMS Web 里选择 ZX300A-LMS 播放。"
-   }
-   Text {x:24;y:532;width:parent.width-48;color:"#a3acb8";font.pixelSize:15;lineHeight:1.35;wrapMode:Text.Wrap
+   Text {x:24;y:590;width:parent.width-48;color:"#a3acb8";font.pixelSize:16;lineHeight:1.35;wrapMode:Text.Wrap
     text:"进入本页会按需连接已保存 WiFi；离开时断开。\n开机不会自动连接 WiFi。"
    }
-   Text {x:24;y:584;width:parent.width-48;color:"#83dfc6";font.pixelSize:14;lineHeight:1.35;wrapMode:Text.Wrap
+   Text {x:24;y:652;width:parent.width-48;color:"#83dfc6";font.pixelSize:15;lineHeight:1.35;wrapMode:Text.Wrap
     text:"音效与主系统、网易云分别保存；WiFi 由本页独立选择。"
    }
    Text {x:24;y:parent.height-54;width:parent.width-48;text:"LMS · SLIMPROTO";color:"#83dfc6";font.pixelSize:15;font.letterSpacing:2;horizontalAlignment:Text.AlignRight}
@@ -416,15 +419,15 @@ Rectangle {
    // ---- Sony native effects page (single scroll, LMS-only profile) ----
    Rectangle {id:fxPage;objectName:"LmsEffectsPage";anchors.fill:parent;visible:entry.fxPageOpen;z:20;color:"#101418"
     MouseArea {anchors.fill:parent}
-    Rectangle {x:0;y:0;width:parent.width;height:174;color:"#14191e"
+    Rectangle {x:0;y:0;width:parent.width;height:100;color:"#14191e"
      Text {x:24;y:27;text:"音效";color:"#83dfc6";font.pixelSize:30;font.bold:true}
      Text {x:24;y:66;text:"LMS · SONY NATIVE FX";color:"#a3acb8";font.pixelSize:15;font.letterSpacing:1}
+     Rectangle {objectName:"LmsFxBack";x:parent.width-106;y:22;width:82;height:56;radius:28;color:fxBackHit.pressed?"#34424f":"#222b34"
+      Text {anchors.centerIn:parent;text:"返回";color:"#eaeef3";font.pixelSize:21}
+      MouseArea {id:fxBackHit;anchors.fill:parent;onClicked:entry.fxPageOpen=false}
+     }
     }
-    Rectangle {objectName:"LmsFxBack";x:parent.width-106;y:200;width:82;height:56;radius:28;color:fxBackHit.pressed?"#34424f":"#222b34"
-     Text {anchors.centerIn:parent;text:"返回";color:"#eaeef3";font.pixelSize:21}
-     MouseArea {id:fxBackHit;anchors.fill:parent;onClicked:entry.fxPageOpen=false}
-    }
-    Flickable {id:fxScroll;objectName:"LmsEffectsScroll";x:24;y:264;width:432;height:336;contentWidth:432;contentHeight:fxColumn.height+20;clip:true;boundsBehavior:Flickable.StopAtBounds;flickDeceleration:2000
+    Flickable {id:fxScroll;objectName:"LmsEffectsScroll";x:24;y:116;width:432;height:parent.height-116;contentWidth:432;contentHeight:fxColumn.height+20;clip:true;boundsBehavior:Flickable.StopAtBounds;flickDeceleration:2000
      Column {id:fxColumn;width:432;spacing:8
       Text {width:432;height:18;font.pixelSize:14;color:"#83dfc6";text:"Walkman DSEE"}
       Rectangle {width:432;height:128;radius:16;color:"#171b20";border.width:1;border.color:"#28313a"
@@ -509,23 +512,23 @@ Rectangle {
    // ---- WiFi selector (same zxdav backend as File Sharing) ----
    Rectangle {id:wifiPage;objectName:"LmsWifiPage";anchors.fill:parent;z:30;visible:entry.wifiPageOpen;color:"#101418"
     MouseArea {anchors.fill:parent}
-    Rectangle {x:0;y:0;width:parent.width;height:174;color:"#14191e"
+    Rectangle {x:0;y:0;width:parent.width;height:100;color:"#14191e"
      Text {x:24;y:27;text:"选择 WiFi";color:"#83dfc6";font.pixelSize:30;font.bold:true}
      Text {x:24;y:66;text:"LMS · WIFI";color:"#a3acb8";font.pixelSize:15;font.letterSpacing:1}
+     Rectangle {objectName:"LmsWifiBack";x:parent.width-106;y:22;width:82;height:56;radius:28;color:wifiBackHit.pressed?"#34424f":"#222b34"
+      Text {anchors.centerIn:parent;text:"返回";color:"#eaeef3";font.pixelSize:21}
+      MouseArea {id:wifiBackHit;anchors.fill:parent;onClicked:entry.closeWifiPage()}
+     }
     }
-    Rectangle {objectName:"LmsWifiBack";x:parent.width-106;y:200;width:82;height:56;radius:28;color:wifiBackHit.pressed?"#34424f":"#222b34"
-     Text {anchors.centerIn:parent;text:"返回";color:"#eaeef3";font.pixelSize:21}
-     MouseArea {id:wifiBackHit;anchors.fill:parent;onClicked:entry.closeWifiPage()}
-    }
-    Text {objectName:"LmsWifiScanState";x:24;y:266;width:parent.width-200;font.pixelSize:24;font.bold:true;color:entry.wifiConnectError!==""?"#f0a0a0":"#eaeef3";elide:Text.ElideRight
+    Text {objectName:"LmsWifiScanState";x:24;y:132;width:parent.width-200;font.pixelSize:24;font.bold:true;color:entry.wifiConnectError!==""?"#f0a0a0":"#eaeef3";elide:Text.ElideRight
      text:entry.wifiConnectError!==""?entry.wifiConnectError:(entry.wifiConnectBusy?"正在连接…":(entry.wifiScanning?"正在扫描…":(entry.wifiScanError?entry.wifiScanError:(entry.wifiNetworks.length?"附近的 WiFi":"未发现 WiFi"))))
     }
-    Text {x:24;y:308;width:parent.width-48;text:"选择附近的网络；加密网络需要输入密码。";color:"#a3acb8";font.pixelSize:16;elide:Text.ElideRight}
-    Rectangle {objectName:"LmsWifiRescan";x:parent.width-156;y:260;width:132;height:44;radius:22;color:wifiScanHit.pressed?"#34424f":"#222b34";opacity:entry.wifiScanning||entry.wifiConnectBusy?0.45:1
+    Text {x:24;y:168;width:parent.width-48;text:"选择附近的网络；加密网络需要输入密码。";color:"#a3acb8";font.pixelSize:16;elide:Text.ElideRight}
+    Rectangle {objectName:"LmsWifiRescan";x:parent.width-156;y:128;width:132;height:44;radius:22;color:wifiScanHit.pressed?"#34424f":"#222b34";opacity:entry.wifiScanning||entry.wifiConnectBusy?0.45:1
      Text {anchors.centerIn:parent;text:entry.wifiScanning?"扫描中…":"重新扫描";color:"#eaeef3";font.pixelSize:18}
      MouseArea {id:wifiScanHit;anchors.fill:parent;enabled:!entry.wifiScanning&&!entry.wifiConnectBusy;onClicked:entry.scanWifi()}
     }
-    ListView {id:wifiList;objectName:"LmsWifiList";x:24;y:336;width:parent.width-48;height:250;clip:true;spacing:10;model:entry.wifiNetworks;visible:!entry.wifiPasswordMode
+    ListView {id:wifiList;objectName:"LmsWifiList";x:24;y:210;width:parent.width-48;height:parent.height-210;clip:true;spacing:10;model:entry.wifiNetworks;visible:!entry.wifiPasswordMode
      delegate: Rectangle {width:wifiList.width;height:86;radius:16;color:wifiPickHit.pressed?"#2b3742":"#171b20";border.width:1;border.color:"#28313a"
       property var net:entry.wifiNetworks[index]
       Text {x:16;y:14;width:parent.width-32;text:net?net.name:"";color:"#eaeef3";font.pixelSize:23;elide:Text.ElideRight}
@@ -533,23 +536,23 @@ Rectangle {
       MouseArea {id:wifiPickHit;anchors.fill:parent;enabled:!entry.wifiConnectBusy;onClicked:entry.wifiPick(index)}
      }
     }
-    Text {x:24;y:360;width:parent.width-48;horizontalAlignment:Text.AlignHCenter;visible:entry.wifiNetworks.length===0&&!entry.wifiScanning&&!entry.wifiPasswordMode;text:"点“重新扫描”查找 WiFi";color:"#a3acb8";font.pixelSize:20}
+    Text {x:24;y:320;width:parent.width-48;horizontalAlignment:Text.AlignHCenter;visible:entry.wifiNetworks.length===0&&!entry.wifiScanning&&!entry.wifiPasswordMode;text:"点“重新扫描”查找 WiFi";color:"#a3acb8";font.pixelSize:20}
     Rectangle {id:wifiPasswordPage;objectName:"LmsWifiPwPage";anchors.fill:parent;visible:entry.wifiPasswordMode;color:"#101418";z:5
      MouseArea {anchors.fill:parent}
-     Rectangle {x:0;y:0;width:parent.width;height:174;color:"#14191e"
+     Rectangle {x:0;y:0;width:parent.width;height:100;color:"#14191e"
       Text {x:24;y:27;text:"连接 WiFi";color:"#83dfc6";font.pixelSize:30;font.bold:true}
       Text {x:24;y:66;text:"输入密码以连接此网络";color:"#a3acb8";font.pixelSize:15}
+      Rectangle {objectName:"LmsWifiPwBack";x:parent.width-140;y:22;width:116;height:56;radius:28;color:pwBackHit.pressed?"#34424f":"#222b34"
+       Text {anchors.centerIn:parent;text:"返回列表";color:"#eaeef3";font.pixelSize:17}
+       MouseArea {id:pwBackHit;anchors.fill:parent;enabled:!entry.wifiConnectBusy;onClicked:entry.wifiBackToList()}
+      }
      }
-     Rectangle {objectName:"LmsWifiPwBack";x:parent.width-140;y:200;width:116;height:44;radius:22;color:pwBackHit.pressed?"#34424f":"#222b34"
-      Text {anchors.centerIn:parent;text:"返回列表";color:"#eaeef3";font.pixelSize:17}
-      MouseArea {id:pwBackHit;anchors.fill:parent;enabled:!entry.wifiConnectBusy;onClicked:entry.wifiBackToList()}
-     }
-     Text {objectName:"LmsWifiTarget";x:24;y:206;width:parent.width-200;text:entry.wifiTarget;color:"#eaeef3";font.pixelSize:22;font.bold:true;elide:Text.ElideRight}
-     Rectangle {x:24;y:248;width:parent.width-48;height:40;radius:10;color:"#171b20";border.width:1;border.color:"#33414d"
+     Text {objectName:"LmsWifiTarget";x:24;y:120;width:parent.width-48;text:entry.wifiTarget;color:"#eaeef3";font.pixelSize:22;font.bold:true;elide:Text.ElideRight}
+     Rectangle {x:24;y:174;width:parent.width-48;height:56;radius:12;color:"#171b20";border.width:1;border.color:"#33414d"
       Text {x:12;anchors.verticalCenter:parent.verticalCenter;text:entry.wifiPassword.length>0?entry.wifiPassword.replace(/./g,"•"):"输入密码";color:entry.wifiPassword.length>0?"#eaeef3":"#68737f";font.pixelSize:22;elide:Text.ElideRight;width:parent.width-24}
      }
-     Text {x:24;y:290;width:parent.width-48;text:entry.wifiConnectError!==""?entry.wifiConnectError:"密码 8–63 位；支持大小写、数字和符号。";color:entry.wifiConnectError!==""?"#f0a0a0":"#a3acb8";font.pixelSize:13;wrapMode:Text.Wrap}
-     Rectangle {x:0;y:306;width:parent.width;height:494;color:"#171b20"
+     Text {x:24;y:242;width:parent.width-48;text:entry.wifiConnectError!==""?entry.wifiConnectError:"密码 8–63 位；支持大小写、数字和符号。";color:entry.wifiConnectError!==""?"#f0a0a0":"#a3acb8";font.pixelSize:13;wrapMode:Text.Wrap}
+     Rectangle {x:0;y:300;width:parent.width;height:500;color:"#171b20"
       Column {x:5;y:16;spacing:8
        Repeater {model:entry.wifiRows
         Row {x:(470-modelData.length*47)/2;height:58;spacing:3
