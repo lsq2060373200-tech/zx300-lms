@@ -51,7 +51,7 @@ scripts/build.sh                 构建脚本（adapter + bridge + bridge-ctl）
 - 卡片和列表文字同步放大：专辑卡片标题/艺术家 16/13，歌单与搜索行标题 20/19、副标题 14，曲库各分区标题 19，列表行高相应增加。
 - 播放页使用 400px 封面、放大后的播放/上一首/下一首/模式/队列按键，音量条贴底；歌词移到封面上，以半透明深色层显示并保留同步高亮；点封面切换显示/隐藏，默认隐藏（每次进入 LMS 页面重置）。歌词请求带 `timestamps:1`（要求 LMS 返回带时间戳歌词；本机 Daphile 的 MusicArtistInfo 插件可返回带时间戳 LRC）。
 - 最近更新/全部专辑/搜索的分页页码可点击；点击后弹出数字键盘，输入页码跳转（超出页数会夹到最后一页）。播放列表仍 10 条/页。
-- 实体媒体键：`lms-player` 监听实际机身按键设备 `icx_key`（`KEY_ENTER`=暂停/播放、`KEY_RIGHT`=下一首、`KEY_LEFT`=上一首）和 `WMPORT`（`KEY_PLAYPAUSE` / `KEY_NEXTSONG` / `KEY_PREVIOUSSONG`）。LMS 活跃时会对这两个设备做 `EVIOCGRAB` 独占，库存播放器/daemon 不再收到媒体键，避免原生系统音频也跳或暂停/播放感觉重复；非媒体键转发到 `/dev/input/event0`，保持音量/Home/Back/HOLD 等输入路径。抓取在换曲/cloud 短暂抖动时保留 3 秒再释放，并做 350ms 同键去抖。bridge 同时在 cloud 活跃时拦截库存 `ChangePlayState`（返回失败）、`Suspend`/`Resume`、`NextTrack`/`PrevTrack`/`NextGroup`/`PrevGroup`；LMS 不活跃时全部透传。
+- 实体媒体键：`lms-player` 监听实际机身按键设备 `icx_key`（`KEY_ENTER`=暂停/播放、`KEY_RIGHT`=下一首、`KEY_LEFT`=上一首）和 `WMPORT`（`KEY_PLAYPAUSE` / `KEY_NEXTSONG` / `KEY_PREVIOUSSONG`）。LMS 活跃时会对这两个设备做 `EVIOCGRAB` 独占，库存播放器/daemon 不再收到媒体键，避免原生系统音频也跳或暂停/播放感觉重复；非媒体键转发到 `/dev/input/event0`；这些非媒体键的真实按键行为还需真机确认。抓取在换曲/cloud 短暂抖动时保留 3 秒再释放，并做 350ms 同键去抖。bridge 同时在 cloud 活跃时拦截库存 `ChangePlayState`（返回失败）、`Suspend`/`Resume`、`NextTrack`/`PrevTrack`/`NextGroup`/`PrevGroup`；LMS 不活跃时全部透传。
 - 无头主页也保留音量条。
 - 搜索模式：专辑 / 艺术家 / 单曲三个分类，每页 10 条；专辑结果进入专辑详情，艺术家进入艺术家页（专辑 + 单曲），单曲直接播放。设备没有系统输入法，搜索键盘内置拼音候选表和英文模式；拼音候选表基于当前曲库汉字生成（当前库外的生僻字可能不在候选表），目前没有假名/其他文字的专用输入键盘。
 - 页面返回按钮已下移到 y=40，以避开顶部在 ADB 合成触摸下不响应的区域。

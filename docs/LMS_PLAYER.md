@@ -52,7 +52,7 @@ HELO 能力按顺序 `dsf,dff,wav,alc,flc,mp3`（顺序决定 LMS 选哪个转�
 
 ## 实体媒体键
 
-- `lms-player` 启动时会扫描 `/dev/input/event*`，按 `EVIOCGNAME` 同时找到 `WMPORT` 和 `icx_key` 两个输入设备并持续读取；机身侧键实际落在 `icx_key`。LMS 活跃（bridge cloud=1）时对两个设备做 `EVIOCGRAB`，这样库存 daemon 不再收到媒体键；非媒体键写回 `/dev/input/event0`。cloud 短暂变为 0（换曲/接管）时保留抓取 3 秒，避免瞬间漏键给库存。同一动作 350ms 内去抖。
+- `lms-player` 启动时会扫描 `/dev/input/event*`，按 `EVIOCGNAME` 同时找到 `WMPORT` 和 `icx_key` 两个输入设备并持续读取；机身侧键实际落在 `icx_key`。LMS 活跃（bridge cloud=1）时对两个设备做 `EVIOCGRAB`，这样库存 daemon 不再收到媒体键；非媒体键写回 `/dev/input/event0`（物理音量/HOLD 等非媒体键的转发效果需真机确认）。cloud 短暂变为 0（换曲/接管）时保留抓取 3 秒，避免瞬间漏键给库存。同一动作 350ms 内去抖。
 - 监听的键码：`WMPORT` 的 `KEY_PLAYPAUSE`、`KEY_NEXTSONG`、`KEY_PREVIOUSSONG`，以及 `icx_key` 的 `KEY_ENTER`（暂停/播放）、`KEY_RIGHT`（下一首）、`KEY_LEFT`（上一首）；按键按下值 1 时触发，忽略长按重复。
 - 机身键映射来自实际按键抓取（`getevent -lt`）：按“暂停/播放、下一首、上一首”依次得到 `icx_key` 的 `KEY_ENTER`、`KEY_RIGHT`、`KEY_LEFT`。
 - 只有在 bridge 报告 `cloud=1`（LMS 占用库存引擎）时才处理；其它状态仍交给库存播放器。bridge 在同一条件下拦截库存 `PlayController::ChangePlayState`、`NextTrack`/`PrevTrack`/`NextGroup`/`PrevGroup`，所以机身键不会同时让库存播放器切歌或改变播放状态；原生系统音频不会再跟着跳。
