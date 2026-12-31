@@ -84,6 +84,7 @@ LMS 入口 QML `qml/SonyLmsEntry.qml` 需注入到 `sony-cloud-body.js`；`sony-
 
 ## 已验证（2026-12-31 起，LMS 9.0.3，NW-ZX300A）
 
+2027-01-01 回归：LMS 播放中点击右上返回 → LMS stop → PCM 全部 closed → 网易云正常打开；封面 132/68 档正常显示（400 不缓存）。
 真实曲目在库存 PlayerService 上播放，bridge `cloud=1`、`cur` 持续前进。
 
 2027-01-01 回归：`STMd`+`STMu` 新曲 guard 修复连跳两首且 Song Mix 仍展开；电池/屏幕状态、熄屏 WiFi 空闲 60s 断开/唤醒重连、播放中保持连接；播放键 0.25s 图标切换、进度平滑、PCM/DSD 规格标签与金色规则均验证。
