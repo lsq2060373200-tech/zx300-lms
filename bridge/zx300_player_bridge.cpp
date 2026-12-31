@@ -52,11 +52,6 @@ extern "C" void _ZN3pst8services13playerservice4util4NodeINS2_7UriInfoEED1Ev(voi
 static const char *SOCKET_PATH = "/tmp/zx300-walkman-player.sock";
 static const char *LOG_PATH = "/data/player-bridge-guard/bridge.log";
 static const char *BT_OBSERVED_PATH = "/data/player-bridge-guard/bt-volume-observed";
-static const char *VOLUME_MODE_PATH = "/data/rockbox-zx300/network/audio-mode";
-static const char *AUDIO_HOLD_PATH = "/data/rockbox-zx300/network/sony-audio";
-static const char *BALANCED_PATH = "/data/rockbox-zx300/network/balanced-audio";
-static const char *WIRED_VOLUME_PATH = "/data/rockbox-zx300/native-cloud-volume";
-static const char *BALANCED_VOLUME_PATH = "/data/rockbox-zx300/native-cloud-balanced-volume";
 static const char *BT_VOLUME_PATH = "/data/rockbox-zx300/native-cloud-bt-volume";
 
 static std::mutex g_lock;
@@ -695,12 +690,6 @@ static void fx_render_state(const FxState *s, char *out, size_t cap) {
              enabled, s->dn, eq, s->dc_on, s->vinyl_on,
              s->dc_type, s->vinyl_type, s->dsee_mode, eqb, lms_volume_level(),
              lms_hold_flag(), s->source_direct);
-}
-
-static void fx_status_json(char *out, size_t cap) {
-    std::lock_guard<std::recursive_mutex> lk(g_fx_profile_lock);
-    fx_ensure_profiles();
-    fx_render_state(&g_fx_cloud, out, cap);
 }
 
 static void fx_http_reply(int fd, const char *body) {
@@ -1550,47 +1539,7 @@ static int cloud_volume(int level) {
 
 // The cloud player keeps wired and Bluetooth volumes separate.  The LMS UI
 // presents one slider, so follow the current Sony output: the wired path is
-// the CXD3778GF ALSA master (0..120), and Bluetooth stays on AVRCP.  The
-// corresponding native-cloud-*-volume file is kept in sync so NetEase and the
-// LMS page agree on the chosen level.
-enum { VOL_MODE_WIRED = 0, VOL_MODE_BALANCED = 1, VOL_MODE_BT = 2 };
-
-static int volume_mode(void) {
-    char text[24] = {0};
-    FILE *f = fopen(VOLUME_MODE_PATH, "r");
-    if (f) {
-        if (fgets(text, sizeof text, f)) text[strcspn(text, "\r\n")] = 0;
-        fclose(f);
-    }
-    if (!strcmp(text, "bluetooth")) return VOL_MODE_BT;
-    if (!strcmp(text, "wired")) return VOL_MODE_WIRED;
-    if (access(AUDIO_HOLD_PATH, F_OK) == 0) return VOL_MODE_BT;
-    if (access(BALANCED_PATH, F_OK) == 0) return VOL_MODE_BALANCED;
-    return VOL_MODE_WIRED;
-}
-
-static const char *volume_file_path(int mode) {
-    return mode == VOL_MODE_BT ? BT_VOLUME_PATH
-         : mode == VOL_MODE_BALANCED ? BALANCED_VOLUME_PATH
-         : WIRED_VOLUME_PATH;
-}
-
-static int volume_file_read(int mode) {
-    FILE *f = fopen(volume_file_path(mode), "r");
-    if (!f) return -1;
-    int v = -1;
-    if (fscanf(f, "%d", &v) != 1) v = -1;
-    fclose(f);
-    if (v < 0) return -1;
-    return v > 120 ? 120 : v;
-}
-
-static void volume_file_write(int mode, int level) {
-    FILE *f = fopen(volume_file_path(mode), "w");
-    if (!f) return;
-    fprintf(f, "%d\n", level);
-    fclose(f);
-}
+// the CXD3778GF ALSA master (0..120), and Bluetooth stays on AVRCP.
 
 static int wired_volume_read(void) {
     snd_ctl_t *ctl = nullptr;
