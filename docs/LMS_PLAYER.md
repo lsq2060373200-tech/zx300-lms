@@ -18,12 +18,14 @@ LMS :3483 ── SlimProto 控制 ──> lms-player
 
 `/music/<id>/download` 是 LMS 自带的曲目读取 URL（带 `Content-Length`，返回原始文件），不是设备端下载/保存功能。使用它的原因是库存 PlayerService 对 LMS `/stream.mp3`（close-delimited、无 `Content-Length`）在流结束时会提前约 5.4 秒停住，且不会触发下一首；带长度的曲目 URL 可以完整播完、自动下一首并支持播放器内 Seek。
 
-## 入口与状态页
+## 入口与设备端 UI
 
 - `qml/SonyLmsEntry.qml` 定位原生 SensMe 图标，把入口放在其下方（文件共享入口左侧）；找不到 SensMe 标签时退到文件夹下方一格的左侧。
-- 点击入口只打开连接/播放器状态页，不提供曲库浏览。曲库选择、队列和下一首使用手机 xTune 或 LMS Web 控制 `ZX300A-LMS`。
-- 进入页面时通过现有的 `zxdav` 本地 WiFi 控制接口请求连接已保存网络；离开时请求断开。开机不会自动连接 WiFi。
-- 状态页读取 `/tmp/lms-player.status`，显示 adapter 状态、播放器名和服务器。
+- 点击入口打开 LMS 主页（状态、音乐、音效、WiFi）；“音乐”进入设备端曲库/搜索、专辑/艺术家/单曲、播放页、播放队列和歌词。手机 xTune 或 LMS Web 仍可远程控制 `ZX300A-LMS`。
+- 进入页面按需通过 `zxdav` 连接已保存 WiFi；离开立即断开；熄屏且未播放 60 秒也会断开，亮屏/恢复播放自动重连；开机不自动联网。
+- 状态显示读取 `/tmp/lms-player.status`：`state`、`server`、`battery`、`screen` 由 lms-player 维护；QML 每秒读取一次，右上角显示电池，无头主页与全部 LMS UI 共用。电池变化大跳变直接对齐，小变化平滑；`screen=0` 时页面锁电并停止轮询/重绘。
+- 播放页顶部规格标签读取 LMS `status` 的 `o`(type)/`r`(bitrate)/`T`(samplerate)/`I`(samplesize)：PCM 显示 `格式 采样率/位深 码率`，采样率≥44.1kHz 且位深≥24bit 为金色；DSF/DFF/DSD 始终金色且不显示码率。标签是顶部左侧纯文字，与电池同高。
+- 播放页上一首/播放暂停/下一首与曲库迷你栏使用 Canvas 图标；按下立即乐观切换播放状态，1200ms 内不被旧轮询回写；进度 250ms 本地平滑推进，轮询只在暂停/切歌/偏移>2s 时纠偏。
 
 ## 格式与能力
 
@@ -41,7 +43,7 @@ HELO 能力按顺序 `dsf,dff,wav,alc,flc,mp3`（顺序决定 LMS 选哪个转�
 3. 异步 `TAKEOVER http://<lms-host>:9000/music/<id>/download format=<ext> source=lms`；bridge 返回 `OK` 后进入播放状态。若主 URL 失败且扩展名/格式可回退，则 `TAKEOVER` 回退到 `/stream.mp3`（hint 用 strm 格式扩展名）。原生 TAKEOVER 成功后若 5 秒内 bridge 仍无 `cur`/`total`（Sony 映射接受但解码器放不了），也自动发同样的回退 TAKEOVER。
 4. Seek/续播：LMS 进度条 Seek 会先 `_Stop`（`strm q`），再以新的 `startOffset` 重启流（新 `strm s`）。adapter 在接管成功前 STAT elapsed 恒报 0；STMs 后 120ms 查到的 `status.time` 若 ≥1s 即视为 Seek/续播（新曲 time≈0 不触发）。原生带长度路径把 `start=<ms>` 放进 `TAKEOVER`；bridge 在 `Pause` 之后、第一次 `Play` 之前执行 `SeekTime`，所以不会先从头响几百毫秒。adapter 成功后 400ms 确认 bridge 位置（`cur >= target-500` 即通过，日志 `seek confirmed ... tries=0`）；只有 bridge 没有接受 `start` 时才退化为补发 `SEEK <time>`（每 400ms 重试、最多 6 次）。STAT elapsed 始终报 `bridge cur - offset`，避免 LMS 的 `startOffset + player elapsed` 重复计算。回退到 LMS `/stream.mp3` 时由 LMS 服务端从偏移开始发流，base 为 0。设备重启、断线重连后的续播也走此路径。
 5. 暂停/恢复/停止：`strm-p` → bridge `PAUSE 1` + `STMp`；`strm-u` → `PAUSE 0` + `STMr`；`strm-q/f` → `RESTORE` + `STMf`。
-6. 曲尾：bridge `cur >= total - 500`，或 `cur` 停滞 ≥2.5s 且接近总长（用于无长度回退流/编码器延迟）时向 LMS 发 `STMd`，随后再发 `STMu`。`STMd` 只是 decoder-ready，LMS 仍会把当前曲当作 playing；`STMu` 才标记正常结束。只发 `STMd` 会使 RandomPlay 的 Song Mix 占位 `randomplay://track` 在队列末尾无法展开（LMS 日志 `Found radio station last in the queue - don't start a mix`）；补 `STMu` 后 LMS 自动推进并展开，普通队列自然切歌仍正常。`strm-a`（sync skip-ahead）仍未映射。
+6. 曲尾：`lms-player` 的 `finish_track()` 依据 bridge `cur >= total - 500`，或 `cur` 停滞 ≥2.5s 且接近总长（用于无长度回退流/编码器延迟）判定，然后向 LMS 发 `STMd`、随后 `STMu`。`STMd` 只是 decoder-ready，LMS 仍会把当前曲当作 playing；`STMu` 才标记正常结束。只发 `STMd` 会使 RandomPlay 的 Song Mix 占位 `randomplay://track` 在队列末尾无法展开；补 `STMu` 后 LMS 自动展开，普通队列自然切歌仍正常。新曲 TAKEOVER 成功后记录当前 bridge 末端值，直到 bridge 不再返回旧 `cur/dur` 前不判曲尾，避免连跳两首。`strm-a`（sync skip-ahead）仍未映射。
 7. 每条曲目一个 generation；TAKEOVER 结果带 generation 记录，旧流/旧响应不会串到新曲目。
 
 ### 音效与设置页
@@ -71,16 +73,18 @@ LMS 入口 QML `qml/SonyLmsEntry.qml` 需注入到 `sony-cloud-body.js`；`sony-
 
 设备安装位置 / 当前参考哈希：
 
-- `/system/vendor/rockbox-zx300/network/lms-player`（265,088 字节，SHA-256 `74658797be31c0ac747c66716355b0775ac7cf8bf200721abf6f8516d34e38e3`）
-- `/system/vendor/rockbox-zx300/libzx300_player_bridge.so`（821,704 字节，SHA-256 `773e988f5a89fb891b5dec1ee16db0e900298289e4a0b323c1afeabef7ba8323`；`TAKEOVER <url> format=<ext> [start=<ms>] [source=lms|cloud]`；三份 FX 档案）
-- `/system/vendor/rockbox-zx300/sony-cloud-body.js`（由 Remix `b77fae4` 宿主 + 当前 `qml/SonyLmsEntry.qml` 构建，含入口/设置页/音效/WiFi；本仓库不安装，SHA-256 `bf7245f341d4e9b45f8d542b864b5e1993775eb569091555bdb8a7b787666776`）
+- `/system/vendor/rockbox-zx300/network/lms-player`（266,032 字节，SHA-256 `ce64398caa07eb40d7e6a0ac88da9d0f5aa37222dbb2b0d24375f7de07798a70`）
+- `/system/vendor/rockbox-zx300/libzx300_player_bridge.so`（821,848 字节，SHA-256 `13e1b7446e6e8a8d0e46e71effabf87a31d42bbee59c34a26d63c8d31b22f0ed`；`TAKEOVER <url> format=<ext> [start=<ms>] [source=lms|cloud]`；三份 FX 档案）
+- `/system/vendor/rockbox-zx300/sony-cloud-body.js`（由 Remix `b77fae4` 宿主 + 当前 `qml/SonyLmsEntry.qml` 构建，含入口/设置页/音效/WiFi；本仓库不安装，SHA-256 `d5136713a00e44d958f8abce1296b0bd795736546ab58e2fcca82a23688b406b`）
 - `/system/vendor/rockbox-zx300/sony-cloud-entry.sh`（Remix 基础件；本仓库不安装，参考 SHA-256 `94f5ae3fe4c8dd55b7d6b5de8f8bd1fd31b6504c146cff35d728b6d17d9c6e52`）
 
 拆分前由 `sony-cloud-entry.sh` 在 QML 注入时启动 `lms-player`；Remix `31ea769` 之后该启动块已移除。adapter 只连接 LMS 地址/端口，不主动请求 WiFi。页面关闭后 WiFi 断开，adapter 继续等待下一次连接。
 
-## 已验证（2026-12-31，LMS 9.0.3，NW-ZX300A）
+## 已验证（2026-12-31 起，LMS 9.0.3，NW-ZX300A）
 
-真实曲目在库存 PlayerService 上播放，bridge `cloud=1`、`cur` 持续前进：
+真实曲目在库存 PlayerService 上播放，bridge `cloud=1`、`cur` 持续前进。
+
+2027-01-01 回归：`STMd`+`STMu` 新曲 guard 修复连跳两首且 Song Mix 仍展开；电池/屏幕状态、熄屏 WiFi 空闲 60s 断开/唤醒重连、播放中保持连接；播放键 0.25s 图标切换、进度平滑、PCM/DSD 规格标签与金色规则均验证。
 
 - FLAC `22324`：`/music/22324/download`，总长 30.120s；播到末尾后自动切到队列中的 MP3 `23852`。
 - MP3 `23852`：总长 238.527s；Seek 到 80s 后播到尾并自动切下一首（FLAC `22324`）。
