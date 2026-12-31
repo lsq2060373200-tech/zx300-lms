@@ -46,8 +46,9 @@ scripts/build.sh                 构建脚本（adapter + bridge + bridge-ctl）
 无头主页的“音乐”卡片可点击进入设备端曲库 UI，无头主页仍是默认入口：
 
 - 随机专辑、最近更新、播放列表、专辑；专辑在曲库中以缩略图展示，点专辑进入专辑详情（含曲目列表、播放全部、单曲点播）。
-- 最近更新页只取最新 200 张；最近更新、播放列表、专辑页面每页 10 条，带上一页/下一页和 ±10 页翻页。
-- 封面使用 LMS 自带的缩放接口 `cover_<size>x<size>.jpg` 获取展示所需最小尺寸（如 48/56/100/112/200），不再下载原图；歌曲行、歌单行、队列、播放页、搜索/艺术家/专辑页面都使用专辑/曲目封面缩略图。
+- 最近更新页只取最新 200 张；**最近更新/全部专辑按一行 3 个、共 4 行、每页 12 张**（最近 17 页、全部专辑 142 页）；播放列表和搜索结果仍每页 10 条；均带上一页/下一页和 ±10 页翻页。
+- 封面使用 LMS 自带的缩放接口 `cover_<size>x<size>.jpg` 获取展示所需最小尺寸：专辑卡片/网格 126、专辑详情封面 132、搜索结果 68、歌单/曲目/队列 64、迷你播放器 56、播放页 200；不再下载原图。
+- 卡片和列表文字同步放大：专辑卡片标题/艺术家 16/13，歌单与搜索行标题 20/19、副标题 14，曲库各分区标题 19，列表行高相应增加。
 - 播放页支持播放/暂停、上一首/下一首、顺序/随机/循环、播放队列、进度跳转、音量条；歌词请求带 `timestamps:1`，按播放时间高亮并滚动（要求 LMS 返回带时间戳歌词；本机 Daphile 的 MusicArtistInfo 插件可返回带时间戳 LRC）。
 - 无头主页也保留音量条。
 - 搜索模式：专辑 / 艺术家 / 单曲三个分类，每页 10 条；专辑结果进入专辑详情，艺术家进入艺术家页（专辑 + 单曲），单曲直接播放。设备没有系统输入法，搜索键盘内置拼音候选表和英文模式；拼音候选表基于当前曲库汉字生成（当前库外的生僻字可能不在候选表），目前没有假名/其他文字的专用输入键盘。
@@ -55,7 +56,7 @@ scripts/build.sh                 构建脚本（adapter + bridge + bridge-ctl）
 
 ## 与 ZX300 Remix 的关系
 
-**ZX300 Remix 主仓库自 2026-12-31 的 `31ea769` 起已移除 LMS 代码和入口**（`lms-player`、`SonyLmsEntry.qml`、`docs/LMS_PLAYER.md`、`sony-cloud-entry.sh` 启动块、QML 构建注入、bridge 的 `format=<ext>` 支持）。本仓库是 LMS 代码的独立归属。当前设备仍保留 LMS 安装，且 `sony-cloud-body.js` 已更新为 Remix `b77fae4` 宿主 + 本仓库当前 QML 的构建结果（SHA-256 `1973e989d89a87c40364d17417cf997c5de960f7a3d21617baf7b44c46e709b4`），其中包含本仓库最新设置页/音效/WiFi/曲库代码。
+**ZX300 Remix 主仓库自 2026-12-31 的 `31ea769` 起已移除 LMS 代码和入口**（`lms-player`、`SonyLmsEntry.qml`、`docs/LMS_PLAYER.md`、`sony-cloud-entry.sh` 启动块、QML 构建注入、bridge 的 `format=<ext>` 支持）。本仓库是 LMS 代码的独立归属。当前设备仍保留 LMS 安装，且 `sony-cloud-body.js` 已更新为 Remix `b77fae4` 宿主 + 本仓库当前 QML 的构建结果（SHA-256 `797bacb47632e912421bac7d87eaa8df6871204ab3406ac83a44eb199d53cb7f`），其中包含本仓库最新设置页/音效/WiFi/曲库代码。
 
 本仓库不重新实现 Remix 基础，设备上仍需要有：
 
@@ -92,7 +93,7 @@ sh scripts/build.sh
 
 - `lms-player`：255,560 字节，SHA-256 `e4705d95e5cfd192449d669ee7e60015a54d488b584f1b6fb6848118dedb2b37`
 - `libzx300_player_bridge.so`：818,532 字节，SHA-256 `9a4989862aa706239dc4d6cacef411cd732c9ec5d11a5456dc46b65ed2c2ff30`
-- `sony-cloud-body.js`：608,708 字节，SHA-256 `1973e989d89a87c40364d17417cf997c5de960f7a3d21617baf7b44c46e709b4`（不在本仓库；由 Remix `b77fae4` 宿主 + 本仓库 QML 构建）
+- `sony-cloud-body.js`：608,780 字节，SHA-256 `797bacb47632e912421bac7d87eaa8df6871204ab3406ac83a44eb199d53cb7f`（不在本仓库；由 Remix `b77fae4` 宿主 + 本仓库 QML 构建）
 
 ## 安装
 
