@@ -1,0 +1,147 @@
+# ZX300A LMS
+
+让 Sony NW-ZX300A（Walkman One / ZX300 Remix 基础）作为 **原生 Lyrion Music Server（LMS）播放器** 工作的独立组件仓库。
+
+设备上的 `lms-player` 注册为 SlimProto 播放器 `ZX300A-LMS`；LMS 只负责选曲、队列和控制，音频由**库存 Sony PlayerService 直接读取 LMS 的带长度曲目 URL**，经现有桥接与 Sony 引擎解码播放。没有本地转码、没有本地 HTTP 代理、没有音频落盘、不运行 LMS 服务端。
+
+本仓库只收集 LMS 相关代码与说明，**不包含 ZX300 Remix 主体**（Launcher、音效、网易云、WebDAV、WiFi 控制、QML 注入宿主等仍来自 Remix 基础）。
+
+## 架构
+
+```text
+LMS :3483 ── SlimProto（控制 + 进度/结束） ──> lms-player
+                                                 │
+                                                 │ JSON-RPC status（取当前曲目 id / 扩展名 / time）
+                                                 │
+                                                 └─ TAKEOVER http://<lms-host>:9000/music/<id>/download format=<ext>
+                                                      (bridge Unix socket /tmp/zx300-walkman-player.sock)
+                                                      └─ libzx300_player_bridge.so（在 HgrmMediaPlayerApp 内）
+                                                           └─ 库存 PlayerService / SoundService / Sony 解码器
+```
+
+- LMS 播放器的能力声明按顺序为 `dsf,dff,wav,alc,flc,mp3`；顺序会影响 LMS 选的转码配置，`flc` 必须排在 `aif` 前。
+- 主路径用 LMS 自带的 `/music/<id>/download`（带 `Content-Length`、返回原始文件）让库存引擎原生播放；这不是设备下载/保存功能，只是 LMS 的曲目读取 URL。
+- LMS 的 `/stream.mp3` 没有 `Content-Length`，库存 PlayerService 会在结尾前约 5.4 秒停住；因此只在明确失败或格式不能原生解码时回退到它。
+- 进度条 Seek：LMS 会停流后以新的 `startOffset` 重启流；`lms-player` 读取 `status.time`，在 bridge 上 `SEEK` 到该位置，并把 STAT elapsed 换算成相对值，避免 LMS 的 `startOffset + elapsed` 重复计算。设备重启/断线重连续播也走同一路径。
+- 曲尾由 bridge 的 `cur/total` 判定并发送 `STMd`，LMS 自动进入队列下一首；也支持暂停/恢复/停止与自动下一首。
+
+更详细的设计、格式矩阵与限制见 [docs/LMS_PLAYER.md](docs/LMS_PLAYER.md)。
+
+## 目录
+
+```text
+lms-player/lms_player.cpp        SlimProto 控制端（独立可执行文件）
+bridge/zx300_player_bridge.cpp   桥接库源码快照（来自 ZX300 Remix，含 LMS format 支持）
+bridge/playerservice_abi.hpp     Sony PlayerService ABI 头（编译 bridge 用）
+bridge/stock_effect_abi.hpp      音效 ABI 头（编译 bridge 用）
+bridge/zx300_bridge_ctl.c        bridge 协议测试 helper（可选）
+qml/SonyLmsEntry.qml             Remix 主页 LMS 入口与状态页（由 Remix 注入）
+docs/LMS_PLAYER.md               详细设计与格式/验证说明
+scripts/build.sh                 构建脚本（adapter + bridge + bridge-ctl）
+```
+
+## 与 ZX300 Remix 的关系
+
+本仓库不重新实现 Remix 基础，设备上需要有：
+
+- `HgrmMediaPlayerApp` 内的 bridge 加载机制（`hgrm-bridge-launch.sh` 预载 `libzx300_player_bridge.so`）；
+- 生成并注入 `sony-cloud-body.js` 的 QML 宿主（`qml/SonyLmsEntry.qml` 需放进 Remix 的 QML 构建，由 Remix 的 `tools/build_sony_cloud_script.py` 打包）；
+- 启动 `lms-player` 的 `sony-cloud-entry.sh` 钩子；
+- 按需 WiFi 控制（`zxdav`）——入口页面的联网/断网仍复用 Remix 的本地控制接口。
+
+`bridge/zx300_player_bridge.cpp` 是 ZX300 Remix bridge 的快照，唯一 LMS 相关的行为改动是 `TAKEOVER <url> format=<ext>` 的通用扩展名支持（以及 `build_cloud_sequence` 使用该 hint）。如果你的 Remix 基础已有包含该支持的 bridge，可以直接使用 Remix 的版本，无需重复安装本仓库的 bridge。详见 [bridge/README.md](bridge/README.md)。
+
+## 构建
+
+依赖：
+
+- ARM C++17 工具链（参考设备测试用 `/opt/zx300-toolchain/bin/zx300-g++`）；
+- 构建 bridge 需要目标设备的 Sony sysroot 与 Sony 动态库（`libPlayerServiceClient`、`libPlayerServiceClientUtil`、`libpstcore`、`libjson`）；它们**不包含在本仓库**，需自备；
+- 仅构建 `lms-player` 只需要 C++17 工具链和 pthread。
+
+```sh
+CXX=/opt/zx300-toolchain/bin/zx300-g++ \
+SONY_SYSROOT=/path/to/device-sysroot \
+SONY_LIBS=/path/to/device-sony-libs \
+sh scripts/build.sh
+```
+
+输出到 `build/`：
+
+- `build/lms-player`
+- `build/libzx300_player_bridge.so`
+- `build/bridge-ctl`
+
+参考设备上当前部署的产物（供比对；换工具链/源码后哈希可能不同）：
+
+- `lms-player`：254,872 字节，SHA-256 `151c3935b1ec094bff9f9f12a0e3ab9408ed08765dd615430549fcbcbc7ba216`
+- `libzx300_player_bridge.so`：313,864 字节，SHA-256 `db159b031f8847ff47d96f7b21bc1f44f545019e579bab7be6c47f482a97906e`
+
+## 安装
+
+> 动 `/system` 前先确认设备是 root ADB 且已有 Remix 基础。写入前备份现有文件。写入后重启，重启会恢复 `/system` 为只读。
+
+```sh
+adb push build/lms-player /tmp/lms-player.new
+adb push build/libzx300_player_bridge.so /tmp/libzx300_player_bridge.so.new
+adb shell 'mount -o remount,rw /system'
+adb shell 'cp /tmp/lms-player.new /system/vendor/rockbox-zx300/network/lms-player.new &&
+           mv -f /system/vendor/rockbox-zx300/network/lms-player.new /system/vendor/rockbox-zx300/network/lms-player &&
+           chmod 755 /system/vendor/rockbox-zx300/network/lms-player'
+adb shell 'cp /tmp/libzx300_player_bridge.so.new /system/vendor/rockbox-zx300/libzx300_player_bridge.so.new &&
+           mv -f /system/vendor/rockbox-zx300/libzx300_player_bridge.so.new /system/vendor/rockbox-zx300/libzx300_player_bridge.so'
+adb reboot
+```
+
+- `sony-cloud-body.js` 里的主页入口由 Remix 侧 QML 构建生成：把 `qml/SonyLmsEntry.qml` 放进 Remix 的 QML 源目录并重新生成 `sony-cloud-body.js`（本仓库不提供生成后的 JS）。
+- `sony-cloud-entry.sh` 中需要有启动 `network/lms-player` 的块（参考 Remix 中的对应脚本）。
+- 设备重启后如果还没有任何库存播放动作，bridge 的 Unix socket 不存在；LMS 自动续播的首次 `TAKEOVER` 可能失败。先让库存播放/恢复一次（或从控制端重新点一首歌）即可创建 socket。
+- 测试/调试可用 `build/bridge-ctl`，设备端路径为 `/tmp/zx300-walkman-player.sock`。
+
+## LMS 侧
+
+- 播放器名：`ZX300A-LMS`；MAC：`02:08:22:94:c9:fc`（SlimProto device id 12）。
+- 默认 LMS 地址：`192.168.1.186:3483`（源码/QML 默认值）；可用 `lms-player <host> [port]` 指定。修改默认值后可同步调整入口页显示的服务器地址。
+- 控制端：手机 xTune、LMS Web、Daphile 等一切能控制 LMS 播放器的工具。
+- 本设备只提供 LMS 连接/播放状态页；曲库浏览、选曲和队列在控制端完成。
+- 进入入口页会按需连接已保存 WiFi，离开即断开；开机不自动联网。
+
+## 格式
+
+带长度曲目 URL 原生播放（当前 `lms-player` 白名单）：
+
+`flac mp3 m4a mp4 dsf dff wav aif aiff ape ogg oga opus aac wma asf wmv oma aa3 wv wavpack mpc mp+`
+
+在参考设备上实测原生可解码：
+
+| 格式 | 结果 |
+| --- | --- |
+| FLAC / MP3 | 曲目 URL 直连，完整播完、Seek、自动下一首 |
+| ALAC / M4A | 直连原生 |
+| DSF / DFF | 直连原生（DSD） |
+| WAV / AIFF | 直连原生（AIFF 读原始文件，不经 LMS 转码） |
+| APE | 直连原生 |
+| AAC / WMA | 本地样本原生通过 |
+
+实测 **不能** 由库存解码器原生起播的格式：Ogg Vorbis、Opus、WavPack（MPC 无样本，同样兜底）。这些格式（以及拿不到曲目 id、主 URL 失败的情况）会在原生尝试 5 秒无进度后回退到 LMS `/stream.mp3`，由 LMS 转码（通常 FLAC/MP3）。回退流无 `Content-Length`，末尾约 5.4 秒可能丢失，结束检测依赖进度停滞/时长补偿。
+
+## 已知限制
+
+- `strm-a`（sync skip-ahead，多设备同步修正）尚未映射；进度条 Seek 已支持，走 LMS 的 `time` + 重启流路径。
+- Seek 只在原生带长度路径实测（FLAC/MP3）。走 5 秒回退的格式 Seek 时可能多等 5 秒，回退流从 LMS 服务端偏移开始，尚未用库内对应格式曲目端到端验证。
+- bridge 的 Unix socket 依赖库存 app 先调用 `SetTrackSequence`（见“安装”）。
+- 入口状态页不是曲库浏览页；页面 WiFi 控制复用 Remix 的 `zxdav` 接口，禁用该服务时不会自动联网。
+- 回退的 `/stream.mp3` 有尾音丢失/预缓冲问题；需要完整末尾时优先确保格式走原生曲目 URL。
+
+## 验证记录（2026-12-31，LMS 9.0.3，NW-ZX300A）
+
+- FLAC `22324` 总长 30120ms，播完自动切 MP3 `23852`；MP3 总长 238527ms，播到尾自动切 FLAC。
+- DSF 265346ms、DFF 236046ms、WAV 100740ms、ALAC/M4A 329259ms、AIFF 259899ms、APE 216360ms 直连播放。
+- Seek：FLAC `time 20` → bridge `SEEK 20000` 确认 `cur=20112`、LMS time 20.69s；`time 5` 确认 `cur=5202`；`time 28` 后播完自动切 MP3。MP3 `time 60` 确认 `cur=60104`；暂停中 `time 100` 后恢复确认 `cur=100010`。设备重启续播 `time=154000` 确认 `cur=154106`；WiFi 断线重连续播 `time=109000` 确认 `cur=109104`。
+- 暂停/恢复：bridge `paused` 1↔0，进度冻结/继续。
+- 本地样本经 bridge 直接 TAKEOVER：AAC 3.209s、WMA 3.195s 原生播完；Ogg/Opus/WavPack 无进度。
+- `/system` 只读；开机不自动连 WiFi。
+
+## 许可与来源
+
+本仓库代码来自 ZX300 Remix 的 LMS 相关部分（MIT；见 `LICENSE` 与各文件 SPDX 头）。`bridge/` 下的文件是 ZX300 Remix bridge 源码/头文件的快照，用于让 LMS 组件可独立构建；Sony ABI 头与 Sony 动态库的授权归原厂所有，本仓库不包含 Sony 二进制库。
