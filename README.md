@@ -59,15 +59,22 @@ scripts/build.sh                 构建脚本（adapter + bridge + bridge-ctl）
 
 ## 电池显示与省电（2027-01-01）
 
-- **顶部电池（无头主页 + 全部 LMS UI 共用）**：`lms-player` 每 10 秒读取 `/sys/class/power_supply/battery/capacity`，并把 `battery=` 和 `screen=`（来自 `/sys/class/leds/lcd-backlight/brightness`，0=熄屏）写入 `/tmp/lms-player.status`；QML 右上角电池图标与百分比从该状态读取，采样/平滑参考网易云（亮屏立即采样，变化按 10 秒节奏收敛）。无头模式下状态文件同样含 `battery=`/`screen=`，不依赖页面也能读到。电池和屏幕状态统一由 lms-player 采样，避免 QML 直接读 sysfs。
-- **QML 省电**：删除 200ms 全树 `refreshPaint` 定时器；状态刷新按当前状态自适应（播放中 1s、UI 暂停 2s、无头主页静止 3s，且只取一次 `status` 驱动重绘）；音量/HOLD `readFx` 仍 1s；队列完整 100 首最多 3s 取一次，其余时间只取当前曲/当前索引；歌词 250ms ticker 仅在播放页+歌词+亮屏时运行；WiFi 已连接且不在 WiFi 面板时 10s 查一次，面板/连接中/未连接 2s；熄屏时除每秒读一次 `lms-player.status` 以识别唤醒和空闲外，其余轮询与重绘全部停止。
+- **顶部电池（无头主页 + 全部 LMS UI 共用）**：`lms-player` 每 10 秒读取 `/sys/class/power_supply/battery/capacity`，并把 `battery=` 和 `screen=`（来自 `/sys/class/leds/lcd-backlight/brightness`，0=熄屏）写入 `/tmp/lms-player.status`；QML 右上角电池图标与百分比从该状态读取，采样/平滑参考网易云（亮屏立即采样，大跳变≥5%直接对齐，小变化按 10 秒节奏收敛）。无头模式下状态文件同样含 `battery=`/`screen=`，不依赖页面也能读到。电池和屏幕状态统一由 lms-player 采样，避免 QML 直接读 sysfs。
+- **QML 省电**：删除 200ms 全树 `refreshPaint` 定时器；状态刷新按当前状态自适应（播放中 1s、UI 暂停 2s、无头主页静止 3s，且只取一次 `status` 驱动重绘）；音量/HOLD `readFx` 仍 1s；队列完整 100 首最多 3s 取一次，其余时间只取当前曲/当前索引；进度/歌词 250ms ticker 仅在播放页+播放+亮屏时运行（不依赖是否有歌词）；WiFi 已连接且不在 WiFi 面板时 10s 查一次，面板/连接中/未连接 2s；熄屏时除每秒读一次 `lms-player.status` 以识别唤醒和空闲外，其余轮询与重绘全部停止。
 - **WiFi 空闲（参考网易云）**：页面打开按需连接；熄屏且非播放状态持续 60 秒调用 `wifi/off`，亮屏/恢复播放时调用 `wifi/on`；熄屏播放不触发。已实测：熄屏暂停 65s 后 WiFi down、亮屏 15s 内重连；熄屏播放 68s 保持 connected。离开 LMS 页面仍立即断开（原行为）。
 - **lms-player/bridge 收敛**：bridge `STATUS` 增加 500ms 共享缓存（按键线程、主循环、finish 判定共用），按键线程 poll 超时 500ms；bridge 状态日志 2s 节流；状态日志 10s 内无增长。`finish_track` 在 TAKEOVER 时记录旧 bridge 末端值，直到 bridge 不再返回该旧值才允许判尾，修复 `STMd`+`STMu` 连跳两首。
 - **验证**：普通队列自然切歌 index 8→9 仅进一首；11 项队尾 Song Mix 占位仍自动展开为 10 首；无头主页与曲库顶部电池显示正常（100%）；bridge STATUS/按键/播放流程无回归。
 
+## 播放页控件与进度（2027-01-01）
+
+- 顶部电池图标由 y=2 下移到 y=10，避开屏幕边缘。
+- 播放页的上一首、播放/暂停、下一首改为 Canvas 图标（造型参考网易云：三角+竖条、双竖条、三角），播放页保留圆形按钮；曲库底部迷你播放栏的播放/暂停和下一首也使用同一套图标。
+- 播放/暂停按下后图标立即切换：先本地乐观更新，再发 LMS 命令；命令确认前/短保护窗口内忽略轮询回写，失败则恢复原状态。实测点击后 0.25s 截图已切换，2s 后不回弹。
+- 进度数字改为 250ms 本地平滑推进，不依赖歌词是否存在；LMS 轮询只在暂停、切歌或偏移超过 2 秒时纠偏，避免每秒回写造成数字倒退/跳变。连续帧实测 1:04→1:04→1:05→1:05。
+
 ## 与 ZX300 Remix 的关系
 
-**ZX300 Remix 主仓库自 2026-12-31 的 `31ea769` 起已移除 LMS 代码和入口**（`lms-player`、`SonyLmsEntry.qml`、`docs/LMS_PLAYER.md`、`sony-cloud-entry.sh` 启动块、QML 构建注入、bridge 的 `format=<ext>` 支持）。本仓库是 LMS 代码的独立归属。当前设备仍保留 LMS 安装，且 `sony-cloud-body.js` 已更新为 Remix `b77fae4` 宿主 + 本仓库当前 QML 的构建结果（SHA-256 `bf7245f341d4e9b45f8d542b864b5e1993775eb569091555bdb8a7b787666776`），其中包含本仓库最新设置页/音效/WiFi/曲库代码。
+**ZX300 Remix 主仓库自 2026-12-31 的 `31ea769` 起已移除 LMS 代码和入口**（`lms-player`、`SonyLmsEntry.qml`、`docs/LMS_PLAYER.md`、`sony-cloud-entry.sh` 启动块、QML 构建注入、bridge 的 `format=<ext>` 支持）。本仓库是 LMS 代码的独立归属。当前设备仍保留 LMS 安装，且 `sony-cloud-body.js` 已更新为 Remix `b77fae4` 宿主 + 本仓库当前 QML 的构建结果（SHA-256 `a17777aefecfbcf14f2ede3f766da51aef0e03f6e4db1281ef5d52334abac3ed`），其中包含本仓库最新设置页/音效/WiFi/曲库代码。
 
 本仓库不重新实现 Remix 基础，设备上仍需要有：
 

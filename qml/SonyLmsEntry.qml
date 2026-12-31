@@ -136,6 +136,9 @@ Rectangle {
  property var lmsQueue:[]
  property int lmsCurIndex:-1
  property string lmsMode:"stop"
+ property int lmsModeEpoch:0
+ property bool lmsModePending:false
+ property double lmsModeGuardUntil:0
  property int lmsShuffle:0
  property int lmsRepeat:0
  property real lmsTime:0
@@ -215,6 +218,7 @@ Rectangle {
  function applyBattery(raw,now){
   if(!isFinite(raw)||raw<0||raw>100)return;
   if(entry.lmsBattery<0){entry.lmsBattery=raw;entry.lmsBatteryAt=now;return;}
+  if(Math.abs(raw-entry.lmsBattery)>=5){entry.lmsBattery=raw;entry.lmsBatteryAt=now;return;}
   var elapsed=now-entry.lmsBatteryAt;if(!isFinite(elapsed)||elapsed<0)elapsed=0;
   var steps=Math.floor(elapsed/10000);if(steps<1)steps=1;if(steps>100)steps=100;
   if(raw>entry.lmsBattery)entry.lmsBattery=entry.lmsBattery+Math.min(raw-entry.lmsBattery,steps);
@@ -690,9 +694,19 @@ Rectangle {
   entry.lmsRpc(entry.lmsMac,["playlist","index",String(index)],function(ok,r){if(ok){entry.pendingPlayer=true;playerOpenTimer.restart();}});
  }
  function togglePlay(){
-  if(entry.lmsMode==="play")entry.lmsRpc(entry.lmsMac,["pause","1"],function(){});
-  else if(entry.lmsMode==="pause")entry.lmsRpc(entry.lmsMac,["pause","0"],function(){});
-  else entry.lmsRpc(entry.lmsMac,["play"],function(){});
+  var old=entry.lmsMode;
+  var cmd=old==="play"?["pause","1"]:(old==="pause"?["pause","0"]:["play"]);
+  var epoch=++entry.lmsModeEpoch;
+  entry.lmsMode=old==="play"?"pause":"play";
+  entry.lmsModePending=true;
+  entry.lmsModeGuardUntil=Date.now()+700;
+  entry.lmsRpc(entry.lmsMac,cmd,function(ok){
+   if(epoch!==entry.lmsModeEpoch)return;
+   entry.lmsModePending=false;
+   if(!ok){entry.lmsModeEpoch++;entry.lmsMode=old;entry.lmsModeGuardUntil=0;entry.pollUiStatus();return;}
+   entry.lmsModeGuardUntil=Date.now()+200;
+   entry.pollUiStatus();
+  });
  }
  function nextTrack(){entry.lmsRpc(entry.lmsMac,["playlist","index","+1"],function(){});}
  function prevTrack(){entry.lmsRpc(entry.lmsMac,["playlist","index","-1"],function(){});}
@@ -714,17 +728,19 @@ Rectangle {
  function pollUiStatus(){
   if(!entry.pageOpen||!entry.uiOpen()||entry.uiStatusBusy)return;
   entry.uiStatusBusy=true;
+  var modeEpoch=entry.lmsModeEpoch;
   var useQueue=entry.queueOpen;
   if(useQueue){var nowQ=Date.now();if(entry.queuePollAt&&nowQ-entry.queuePollAt<3000)useQueue=false;else entry.queuePollAt=nowQ;}
   var cmd=useQueue?["status",0,100,"tags:galdJ"]:["status","-",1,"tags:galdJ"];
   entry.lmsRpc(entry.lmsMac,cmd,function(ok,r){
    entry.uiStatusBusy=false;
    if(!ok||!r)return;
+   var prevTrack=entry.lmsTrackId,prevIndex=entry.lmsCurIndex;
    entry.lmsConnected=(r.player_connected===1||r.player_connected==="1");
-   entry.lmsMode=r.mode||"stop";
+   if(modeEpoch===entry.lmsModeEpoch&&!entry.lmsModePending&&Date.now()>=entry.lmsModeGuardUntil)entry.lmsMode=r.mode||"stop";
    entry.lmsShuffle=parseInt(r["playlist shuffle"]||0,10)||0;
    entry.lmsRepeat=parseInt(r["playlist repeat"]||0,10)||0;
-   entry.lmsTime=parseFloat(r.time||0);entry.lmsDuration=parseFloat(r.duration||0);
+   entry.lmsDuration=parseFloat(r.duration||0);
    var cur=parseInt(r.playlist_cur_index,10);if(isNaN(cur))cur=-1;entry.lmsCurIndex=cur;
    var q=r.playlist_loop||[],item=null,i;
    if(useQueue){entry.lmsQueue=q;for(i=0;i<q.length;i++){if(parseInt(q[i]["playlist index"],10)===cur){item=q[i];break;}}}
@@ -732,6 +748,9 @@ Rectangle {
    if(item){
     entry.lmsTitle=item.title||"";entry.lmsArtist=item.artist||"";entry.lmsAlbum=item.album||"";entry.lmsArtwork=item.artwork_track_id||"";entry.lmsTrackId=item.id||-1;
    }
+   var t=parseFloat(r.time||0);
+   var trackChanged=(String(prevTrack)!==String(entry.lmsTrackId))||prevIndex!==cur;
+   if(r.mode!=="play"||entry.lmsMode!=="play"||trackChanged||Math.abs(t-entry.lmsTime)>2.0)entry.lmsTime=t;
    if(entry.playerOpen&&entry.lmsTrackId>0&&String(entry.lmsTrackId)!==String(entry.lyricsTrackId))entry.fetchLyrics(entry.lmsTrackId);
    if(entry.lyricsSynced)entry.updateLyricsIndex();
   });
@@ -813,7 +832,7 @@ Rectangle {
   entry.lmsQueue=[];entry.lmsTitle="";entry.lmsArtist="";entry.lmsAlbum="";entry.lmsArtwork="";entry.lmsTrackId=-1;
   entry.lyricsLines=[];entry.lyricsSynced=false;entry.lyricsIndex=-1;entry.lyricsState="idle";entry.lyricsMessage="";entry.lyricsTrackId="";entry.lyricsOnCover=false;entry.pageJumpOpen=false;entry.pageJumpValue="";
   entry.lmsVolumeReachable=false;entry.volumeDragging=false;entry.volumePending=-1;entry.seekDragging=false;entry.seekPreview=0;
-  entry.lmsBattery=-1;entry.lmsBatteryAt=0;entry.lmsBatteryRaw=-1;entry.screenOn=true;entry.screenKnown=false;entry.wifiIdleOff=false;entry.wifiIdleSince=0;entry.queuePollAt=0;
+  entry.lmsBattery=-1;entry.lmsBatteryAt=0;entry.lmsBatteryRaw=-1;entry.screenOn=true;entry.screenKnown=false;entry.wifiIdleOff=false;entry.wifiIdleSince=0;entry.queuePollAt=0;entry.lmsModePending=false;entry.lmsModeGuardUntil=0;
   entry.page=pageComponent.createObject(entry.rootItem,{});
   if(!entry.page){entry.pageOpen=false;return;}
   entry.readKey();entry.readFx();
@@ -834,7 +853,7 @@ Rectangle {
  Timer {interval:(entry.wifiPageOpen||entry.wifiConnectBusy||entry.wifiConnectWaiting||!entry.wifiUp)?2000:10000;repeat:true;running:entry.pageOpen&&entry.screenOn&&entry.key!=="";onTriggered:entry.refreshWifi()}
  Timer {interval:700;repeat:true;running:entry.wifiPageOpen&&entry.wifiScanning&&entry.screenOn;onTriggered:entry.pollWifiScan()}
  Timer {interval:700;repeat:true;running:entry.wifiPageOpen&&entry.wifiConnectBusy&&entry.wifiConnectWaiting&&entry.screenOn;onTriggered:entry.pollWifiConnect()}
- Timer {id:lyricTicker;interval:250;repeat:true;running:entry.playerOpen&&entry.lyricsSynced&&entry.lmsMode==="play"&&entry.lmsDuration>0&&!entry.seekDragging&&entry.screenOn;onTriggered:{if(entry.lmsTime<entry.lmsDuration)entry.lmsTime=Math.min(entry.lmsDuration,entry.lmsTime+0.25);entry.updateLyricsIndex();}}
+ Timer {id:lyricTicker;interval:250;repeat:true;running:entry.playerOpen&&entry.lmsMode==="play"&&entry.lmsDuration>0&&!entry.seekDragging&&entry.screenOn;onTriggered:{if(entry.lmsTime<entry.lmsDuration)entry.lmsTime=Math.min(entry.lmsDuration,entry.lmsTime+0.25);entry.updateLyricsIndex();}}
  Timer {id:volumeSendTimer;interval:120;repeat:false;onTriggered:entry.sendVolume()}
  Timer {id:playerOpenTimer;interval:300;repeat:false;onTriggered:{if(entry.pendingPlayer){entry.pendingPlayer=false;entry.libraryOpen=false;entry.playerOpen=true;entry.queueOpen=false;if(!entry.albumOpen)entry.allOpen=false;entry.pollUiStatus();}}}
  Timer {interval:2500;repeat:true;running:entry.pageOpen&&entry.libraryOpen&&entry.randomAlbums.length===0&&entry.screenOn;onTriggered:{if(entry.wifiUp&&!entry.libraryLoading)entry.fetchLibrary();}}
@@ -844,6 +863,31 @@ Rectangle {
  }
  Text {x:84;width:Math.max(0,entry.width-96);anchors.verticalCenter:parent.verticalCenter;text:"LMS";color:"#eeeeee";font.pixelSize:24;elide:Text.ElideRight}
  MouseArea {id:hit;objectName:"SonyLmsHit";anchors.fill:parent;enabled:!entry.pageOpen;onClicked:entry.openPage()}
+ function paintGlyph(canvas){
+  if(!canvas||!canvas.available||!canvas.visible||!entry.pageOpen)return;
+  var c=canvas.getContext("2d");if(!c)return;
+  var w=canvas.width,h=canvas.height;if(w<=0||h<=0)return;
+  var ink=canvas.ink||"#eaeef3",name=canvas.name||"play";
+  c.reset();c.clearRect(0,0,w,h);
+  c.strokeStyle=ink;c.fillStyle=ink;c.lineWidth=2;c.lineCap="round";c.lineJoin="round";
+  c.save();c.translate(w/2,h/2);c.scale(Math.min(w,h)/32,Math.min(w,h)/32);
+  if(name==="play"){c.beginPath();c.moveTo(-5,-10);c.lineTo(10,0);c.lineTo(-5,10);c.closePath();c.fill();}
+  else if(name==="pause"){c.fillRect(-8,-9,5,18);c.fillRect(3,-9,5,18);}
+  else if(name==="next"||name==="previous"){if(name==="previous")c.scale(-1,1);c.beginPath();c.moveTo(-9,-9);c.lineTo(4,0);c.lineTo(-9,9);c.closePath();c.fill();c.fillRect(6,-9,3,18);}
+  c.restore();
+ }
+ Component {id:lmsGlyph
+  Canvas {id:lmsGlyphCanvas
+   property string name: parent&&parent.symbol?parent.symbol:"play"
+   property color ink: parent&&parent.ink?parent.ink:"#eaeef3"
+   onNameChanged:requestPaint()
+   onInkChanged:requestPaint()
+   onVisibleChanged:if(visible)requestPaint()
+   onWidthChanged:requestPaint()
+   onHeightChanged:requestPaint()
+   onPaint:entry.paintGlyph(lmsGlyphCanvas)
+  }
+ }
  Component {id:pageComponent
   Rectangle {
    id:lmsPage;objectName:"SonyLmsPage";anchors.fill:parent;z:100000;color:"#101418"
@@ -1216,11 +1260,11 @@ Rectangle {
      Text {x:82;y:8;width:parent.width-232;text:entry.lmsTitle||"还没有播放";color:"#eaeef3";font.pixelSize:18;elide:Text.ElideRight}
      Text {x:82;y:36;width:parent.width-232;text:entry.lmsArtist||"从曲库选择一张专辑";color:"#a3acb8";font.pixelSize:15;elide:Text.ElideRight}
      Rectangle {x:parent.width-132;y:16;width:56;height:44;radius:12;color:"#222b34"
-      Text {anchors.centerIn:parent;text:entry.lmsMode==="play"?"暂停":"播放";color:"#eaeef3";font.pixelSize:16}
+      Loader {anchors.centerIn:parent;width:28;height:28;sourceComponent:lmsGlyph;property string symbol:entry.lmsMode==="play"?"pause":"play";property color ink:"#eaeef3"}
       MouseArea {anchors.fill:parent;onClicked:entry.togglePlay()}
      }
      Rectangle {x:parent.width-66;y:16;width:56;height:44;radius:12;color:"#222b34"
-      Text {anchors.centerIn:parent;text:"下一首";color:"#eaeef3";font.pixelSize:14}
+      Loader {anchors.centerIn:parent;width:28;height:28;sourceComponent:lmsGlyph;property string symbol:"next";property color ink:"#eaeef3"}
       MouseArea {anchors.fill:parent;onClicked:entry.nextTrack()}
      }
     }
@@ -1588,15 +1632,15 @@ Rectangle {
      MouseArea {anchors.fill:parent;onClicked:entry.cycleMode()}
     }
     Rectangle {x:109;y:618;width:74;height:74;radius:37;color:"#222b34"
-     Text {anchors.centerIn:parent;text:"上一首";color:"#eaeef3";font.pixelSize:15}
+     Loader {anchors.centerIn:parent;width:34;height:34;sourceComponent:lmsGlyph;property string symbol:"previous";property color ink:"#eaeef3"}
      MouseArea {anchors.fill:parent;onClicked:entry.prevTrack()}
     }
     Rectangle {x:188;y:608;width:104;height:104;radius:52;color:"#83dfc6"
-     Text {anchors.centerIn:parent;text:entry.lmsMode==="play"?"暂停":"播放";color:"#10251d";font.pixelSize:23;font.bold:true}
+     Loader {anchors.centerIn:parent;width:44;height:44;sourceComponent:lmsGlyph;property string symbol:entry.lmsMode==="play"?"pause":"play";property color ink:"#10251d"}
      MouseArea {anchors.fill:parent;onClicked:entry.togglePlay()}
     }
     Rectangle {x:297;y:618;width:74;height:74;radius:37;color:"#222b34"
-     Text {anchors.centerIn:parent;text:"下一首";color:"#eaeef3";font.pixelSize:15}
+     Loader {anchors.centerIn:parent;width:34;height:34;sourceComponent:lmsGlyph;property string symbol:"next";property color ink:"#eaeef3"}
      MouseArea {anchors.fill:parent;onClicked:entry.nextTrack()}
     }
     Rectangle {x:376;y:630;width:80;height:56;radius:28;color:"#222b34"
@@ -1675,7 +1719,7 @@ Rectangle {
     }
    }
 
-   Item {x:parent.width-94;y:2;width:70;height:18;z:990000
+   Item {x:parent.width-94;y:10;width:70;height:18;z:990000
     Rectangle {x:0;y:3;width:26;height:13;radius:2;color:"transparent";border.width:1.5;border.color:entry.lmsBattery>=0?"#eaeef3":"#5c6670"}
     Rectangle {x:26;y:6;width:3;height:7;radius:1;color:entry.lmsBattery>=0?"#eaeef3":"#5c6670"}
     Rectangle {x:3;y:6;width:Math.max(1,Math.round(20*Math.max(0,Math.min(100,entry.lmsBattery>=0?entry.lmsBattery:0))/100));height:7;radius:1;color:"#83dfc6";visible:entry.lmsBattery>=0}
