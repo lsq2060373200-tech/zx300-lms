@@ -153,6 +153,7 @@ Rectangle {
  property string lmsSampleSize:""
  property string lmsAudioBadge:""
  property bool lmsHiRes:false
+ property bool lmsDsd:false
  property int lmsTrackId:-1
  property var lyricsLines:[]
  property bool lyricsSynced:false
@@ -471,7 +472,7 @@ Rectangle {
  function fmtTime(sec){sec=Math.max(0,Math.floor(sec||0));var m=Math.floor(sec/60),s=sec%60;return m+":"+(s<10?"0":"")+s;}
  function audioFormatLabel(t){
   t=String(t||"").toLowerCase();if(!t)return "";
-  var map={flc:"FLAC",fla:"FLAC",mp3:"MP3",aac:"AAC",ogg:"OGG",ogf:"OGG",ops:"OPUS",opus:"OPUS",wma:"WMA",wav:"WAV",aif:"AIFF",aiff:"AIFF",aifc:"AIFF",ape:"APE",dsf:"DSF",dff:"DFF",m4a:"M4A",mp4:"M4A",alac:"ALAC",mpc:"MPC",wv:"WavPack",wvp:"WavPack"};
+  var map={flc:"FLAC",fla:"FLAC",mp3:"MP3",aac:"AAC",ogg:"OGG",ogf:"OGG",ops:"OPUS",opus:"OPUS",wma:"WMA",wav:"WAV",aif:"AIFF",aiff:"AIFF",aifc:"AIFF",ape:"APE",dsf:"DSF",dff:"DFF",dsd:"DSD",m4a:"M4A",mp4:"M4A",alac:"ALAC",mpc:"MPC",wv:"WavPack",wvp:"WavPack"};
   return map[t]||t.toUpperCase();
  }
  function audioBitrateLabel(b){
@@ -778,8 +779,10 @@ Rectangle {
    if(item){
     entry.lmsTitle=item.title||"";entry.lmsArtist=item.artist||"";entry.lmsAlbum=item.album||"";entry.lmsArtwork=item.artwork_track_id||"";entry.lmsTrackId=item.id||-1;
     var sr=parseFloat(item.samplerate||"")||0,sb=parseFloat(item.samplesize||"")||0;
-    entry.lmsFormat=entry.audioFormatLabel(item.type||"");entry.lmsSampleRate=entry.audioSampleRateLabel(sr);entry.lmsSampleSize=entry.audioSampleSizeLabel(sb);entry.lmsBitrate=entry.audioBitrateLabel(item.bitrate||"");entry.lmsHiRes=(sr>=44100&&sb>=24);entry.lmsAudioBadge=entry.audioBadgeText();
-   }else{entry.lmsFormat="";entry.lmsSampleRate="";entry.lmsSampleSize="";entry.lmsBitrate="";entry.lmsHiRes=false;entry.lmsAudioBadge="";}
+    var rawFormat=String(item.type||"").toLowerCase(),isDsd=(rawFormat==="dsf"||rawFormat==="dff"||rawFormat==="dsd");
+    entry.lmsDsd=isDsd;
+    entry.lmsFormat=entry.audioFormatLabel(rawFormat);entry.lmsSampleRate=entry.audioSampleRateLabel(sr);entry.lmsSampleSize=entry.audioSampleSizeLabel(sb);entry.lmsBitrate=isDsd?"":entry.audioBitrateLabel(item.bitrate||"");entry.lmsHiRes=isDsd||(sr>=44100&&sb>=24);entry.lmsAudioBadge=entry.audioBadgeText();
+   }else{entry.lmsDsd=false;entry.lmsFormat="";entry.lmsSampleRate="";entry.lmsSampleSize="";entry.lmsBitrate="";entry.lmsHiRes=false;entry.lmsAudioBadge="";}
    var t=parseFloat(r.time||0);
    var trackChanged=(String(prevTrack)!==String(entry.lmsTrackId))||prevIndex!==cur;
    if(r.mode!=="play"||entry.lmsMode!=="play"||trackChanged||Math.abs(t-entry.lmsTime)>2.0)entry.lmsTime=t;
@@ -861,7 +864,7 @@ Rectangle {
   entry.fxReachable=false;entry.fxProbed=false;entry.fxEnabled=false;entry.fxDirect=false;entry.fxDn=false;entry.fxEq=false;entry.fxDc=false;entry.fxVinyl=false;
   entry.fxEqBands=[0,0,0,0,0,0,0,0,0,0];
   entry.libraryOpen=false;entry.allOpen=false;entry.playerOpen=false;entry.queueOpen=false;entry.albumOpen=false;entry.allMode="albums";entry.albumId="";entry.albumTitle="";entry.albumArtist="";entry.albumArtwork="";entry.albumTracks=[];entry.albumLoading=false;entry.allPage=1;entry.allPageCount=1;entry.allTotal=0;entry.albumReturn="";entry.playerReturnArtist=false;entry.searchOpen=false;entry.searchInputOpen=false;entry.searchQuery="";entry.searchAlbums=[];entry.searchArtists=[];entry.searchTracks=[];entry.searchTotal=0;entry.searchPage=1;entry.searchPageCount=1;entry.searchLoading=false;entry.searchPinyin="";entry.artistOpen=false;entry.artistId="";entry.artistName="";entry.artistAlbums=[];entry.artistTracks=[];entry.artistLoading=false;
-  entry.lmsQueue=[];entry.lmsTitle="";entry.lmsArtist="";entry.lmsAlbum="";entry.lmsArtwork="";entry.lmsTrackId=-1;entry.lmsFormat="";entry.lmsSampleRate="";entry.lmsSampleSize="";entry.lmsBitrate="";entry.lmsAudioBadge="";entry.lmsHiRes=false;
+  entry.lmsQueue=[];entry.lmsTitle="";entry.lmsArtist="";entry.lmsAlbum="";entry.lmsArtwork="";entry.lmsTrackId=-1;entry.lmsDsd=false;entry.lmsFormat="";entry.lmsSampleRate="";entry.lmsSampleSize="";entry.lmsBitrate="";entry.lmsAudioBadge="";entry.lmsHiRes=false;
   entry.lyricsLines=[];entry.lyricsSynced=false;entry.lyricsIndex=-1;entry.lyricsState="idle";entry.lyricsMessage="";entry.lyricsTrackId="";entry.lyricsOnCover=false;entry.pageJumpOpen=false;entry.pageJumpValue="";
   entry.lmsVolumeReachable=false;entry.volumeDragging=false;entry.volumePending=-1;entry.seekDragging=false;entry.seekPreview=0;
   entry.lmsBattery=-1;entry.lmsBatteryAt=0;entry.lmsBatteryRaw=-1;entry.screenOn=true;entry.screenKnown=false;entry.wifiIdleOff=false;entry.wifiIdleSince=0;entry.queuePollAt=0;entry.lmsModePending=false;entry.lmsModeGuardUntil=0;
