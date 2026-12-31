@@ -47,7 +47,7 @@ scripts/build.sh                 构建脚本（adapter + bridge + bridge-ctl）
 
 - 随机专辑、最近更新、播放列表、专辑；专辑在曲库中以缩略图展示，点专辑进入专辑详情（含曲目列表、播放全部、单曲点播）。
 - 最近更新页只取最新 200 张；**最近更新/全部专辑按一行 3 个、共 4 行、每页 12 张**（最近 17 页、全部专辑 142 页）；播放列表和搜索结果仍每页 10 条；均带上一页/下一页和 ±10 页翻页。
-- 曲尾协议：自然结束时 `lms-player` 先发 `STMd` 再发 `STMu`。`STMd` 只表示解码器 ready，`STMu` 才是当前曲正常结束；只发 `STMd` 时 LMS 会继续把已结束曲目当作 playing，RandomPlay 的 DSTM Song Mix 占位 `randomplay://track` 到尾不展开。补 `STMu` 后 Song Mix 自动展开，普通队列自然切歌也已验证。
+- 曲尾协议：自然结束时 `lms-player` 先发 `STMd` 再发 `STMu`。`STMd` 只表示解码器 ready，`STMu` 才是当前曲正常结束；只发 `STMd` 时 LMS 会继续把已结束曲目当作 playing，RandomPlay 的 DSTM Song Mix 占位 `randomplay://track` 到尾不展开。补 `STMu` 后 Song Mix 自动展开，普通队列自然切歌也已验证。随后修复了新曲 TAKEOVER 后 bridge 仍短暂返回上一首 `cur==dur` 导致的连跳两首：接管成功时记录旧末端值，在 bridge 上报新位置前不判定曲尾；`STMd`+`STMu` 保持不变（Song Mix 展开依赖它）。
 - 封面使用 LMS 自带的缩放接口 `cover_<size>x<size>.jpg` 获取展示所需最小尺寸：专辑卡片/网格 126、专辑详情封面 132、搜索结果 68、歌单/曲目/队列 64、迷你播放器 56、播放页 400；不再下载原图。封面不做跨尺寸去重（统一拉到 400 会让缩略图多解码约 10 倍并占更多图片缓存）；同尺寸重复 URL 仍由 Qt 图片缓存复用。`LmsCover` 在 `Image.Loading` 时显示占位遮罩，失败按 1s/3s/6s 自动重试 3 次，仍失败显示 ↻；无持久化缓存。
 - 卡片和列表文字同步放大：专辑卡片标题/艺术家 16/13，歌单与搜索行标题 20/19、副标题 14，曲库各分区标题 19，列表行高相应增加。
 - 播放页使用 400px 封面、放大后的播放/上一首/下一首/模式/队列按键，音量条贴底；歌词移到封面上，以半透明深色层显示并保留同步高亮；点封面切换显示/隐藏，默认隐藏（每次进入 LMS 页面重置）。歌词请求带 `timestamps:1`（要求 LMS 返回带时间戳歌词；本机 Daphile 的 MusicArtistInfo 插件可返回带时间戳 LRC）。
@@ -56,6 +56,14 @@ scripts/build.sh                 构建脚本（adapter + bridge + bridge-ctl）
 - 无头主页也保留音量条。
 - 搜索模式：专辑 / 艺术家 / 单曲三个分类，每页 10 条；专辑结果进入专辑详情，艺术家进入艺术家页（专辑 + 单曲），单曲直接播放。设备没有系统输入法，搜索键盘内置拼音候选表和英文模式；拼音候选表基于当前曲库汉字生成（当前库外的生僻字可能不在候选表），目前没有假名/其他文字的专用输入键盘。
 - 页面返回按钮已下移到 y=40，以避开顶部在 ADB 合成触摸下不响应的区域。
+
+## 电池显示与省电（2027-01-01）
+
+- **顶部电池（无头主页 + 全部 LMS UI 共用）**：`lms-player` 每 10 秒读取 `/sys/class/power_supply/battery/capacity`，并把 `battery=` 和 `screen=`（来自 `/sys/class/leds/lcd-backlight/brightness`，0=熄屏）写入 `/tmp/lms-player.status`；QML 右上角电池图标与百分比从该状态读取，采样/平滑参考网易云（亮屏立即采样，变化按 10 秒节奏收敛）。无头模式下状态文件同样含 `battery=`/`screen=`，不依赖页面也能读到。电池和屏幕状态统一由 lms-player 采样，避免 QML 直接读 sysfs。
+- **QML 省电**：删除 200ms 全树 `refreshPaint` 定时器；状态刷新按当前状态自适应（播放中 1s、UI 暂停 2s、无头主页静止 3s，且只取一次 `status` 驱动重绘）；音量/HOLD `readFx` 仍 1s；队列完整 100 首最多 3s 取一次，其余时间只取当前曲/当前索引；歌词 250ms ticker 仅在播放页+歌词+亮屏时运行；WiFi 已连接且不在 WiFi 面板时 10s 查一次，面板/连接中/未连接 2s；熄屏时除每秒读一次 `lms-player.status` 以识别唤醒和空闲外，其余轮询与重绘全部停止。
+- **WiFi 空闲（参考网易云）**：页面打开按需连接；熄屏且非播放状态持续 60 秒调用 `wifi/off`，亮屏/恢复播放时调用 `wifi/on`；熄屏播放不触发。已实测：熄屏暂停 65s 后 WiFi down、亮屏 15s 内重连；熄屏播放 68s 保持 connected。离开 LMS 页面仍立即断开（原行为）。
+- **lms-player/bridge 收敛**：bridge `STATUS` 增加 500ms 共享缓存（按键线程、主循环、finish 判定共用），按键线程 poll 超时 500ms；bridge 状态日志 2s 节流；状态日志 10s 内无增长。`finish_track` 在 TAKEOVER 时记录旧 bridge 末端值，直到 bridge 不再返回该旧值才允许判尾，修复 `STMd`+`STMu` 连跳两首。
+- **验证**：普通队列自然切歌 index 8→9 仅进一首；11 项队尾 Song Mix 占位仍自动展开为 10 首；无头主页与曲库顶部电池显示正常（100%）；bridge STATUS/按键/播放流程无回归。
 
 ## 与 ZX300 Remix 的关系
 
@@ -125,7 +133,7 @@ adb reboot
 - 默认 LMS 地址：`192.168.1.186:3483`（源码/QML 默认值）；可用 `lms-player <host> [port]` 指定。修改默认值后可同步调整入口页显示的服务器地址。
 - 控制端：手机 xTune、LMS Web、Daphile 等一切能控制 LMS 播放器的工具。
 - 本设备现在提供 LMS 连接/播放状态页，以及设备端曲库浏览、播放页、播放队列和歌词；手机 xTune / LMS Web 仍可远程控制。
-- 进入入口页会按需连接已保存 WiFi，离开即断开；开机不自动联网。
+- 进入入口页会按需连接已保存 WiFi，离开即断开；熄屏且未播放 60 秒会断开 WiFi，亮屏或恢复播放自动重连（参考网易云）；开机不自动联网。
 
 ## 格式
 

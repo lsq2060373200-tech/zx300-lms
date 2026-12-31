@@ -71,6 +71,15 @@ Rectangle {
  property bool wifiPending:false
  property bool wifiUp:false
  property bool wifiWanted:false
+ property int lmsBattery:-1
+ property double lmsBatteryAt:0
+ property int lmsBatteryRaw:-1
+ property bool screenOn:true
+ property bool screenKnown:false
+ property bool wifiIdleOff:false
+ property double wifiIdleSince:0
+ property double queuePollAt:0
+ onQueueOpenChanged:if(queueOpen)queuePollAt=0
  property bool wifiPageOpen:false
  property bool wifiScanning:false
  property bool wifiScanBusy:false
@@ -202,6 +211,25 @@ Rectangle {
    entry.readStatus();
   };
   xhr.open("GET","file:///data/zx-dav2/key");xhr.send();
+ }
+ function applyBattery(raw,now){
+  if(!isFinite(raw)||raw<0||raw>100)return;
+  if(entry.lmsBattery<0){entry.lmsBattery=raw;entry.lmsBatteryAt=now;return;}
+  var elapsed=now-entry.lmsBatteryAt;if(!isFinite(elapsed)||elapsed<0)elapsed=0;
+  var steps=Math.floor(elapsed/10000);if(steps<1)steps=1;if(steps>100)steps=100;
+  if(raw>entry.lmsBattery)entry.lmsBattery=entry.lmsBattery+Math.min(raw-entry.lmsBattery,steps);
+  else if(raw<entry.lmsBattery)entry.lmsBattery=entry.lmsBattery-Math.min(entry.lmsBattery-raw,1);
+  entry.lmsBatteryAt=now;
+ }
+ function screenSleep(){entry.wifiIdleSince=0;}
+ function screenWake(){entry.wifiIdleSince=0;entry.readFx();if(entry.wifiIdleOff){entry.wifiIdleOff=false;entry.wifiOn();}}
+ function screenIdleTick(){
+  if(entry.statusState==="playing"){entry.wifiIdleSince=0;if(entry.wifiIdleOff){entry.wifiIdleOff=false;entry.wifiOn();}return;}
+  if(entry.wifiIdleOff)return;
+  if(!entry.wifiUp&&!entry.wifiWanted)return;
+  var now=Date.now();
+  if(!entry.wifiIdleSince){entry.wifiIdleSince=now;return;}
+  if(now-entry.wifiIdleSince>=60000){entry.wifiIdleOff=true;entry.wifiOff();}
  }
  function wifiOn(){
   if(!entry.pageOpen||!entry.key||entry.wifiPending)return;
@@ -687,6 +715,7 @@ Rectangle {
   if(!entry.pageOpen||!entry.uiOpen()||entry.uiStatusBusy)return;
   entry.uiStatusBusy=true;
   var useQueue=entry.queueOpen;
+  if(useQueue){var nowQ=Date.now();if(entry.queuePollAt&&nowQ-entry.queuePollAt<3000)useQueue=false;else entry.queuePollAt=nowQ;}
   var cmd=useQueue?["status",0,100,"tags:galdJ"]:["status","-",1,"tags:galdJ"];
   entry.lmsRpc(entry.lmsMac,cmd,function(ok,r){
    entry.uiStatusBusy=false;
@@ -759,6 +788,16 @@ Rectangle {
    var lines=String(xhr.responseText||"").split(/\r?\n/),values={};
    for(var i=0;i<lines.length;i++){var p=lines[i].indexOf("=");if(p>0)values[lines[i].substring(0,p)]=lines[i].substring(p+1);}
    if(values.state){entry.statusState=values.state;entry.statusDetail=values.detail||"";entry.statusServer=values.server||"";}
+   if(values.battery!==undefined&&values.battery!==""){
+    var b=parseInt(values.battery,10);
+    if(isFinite(b)){var nowB=Date.now();if(entry.lmsBattery<0||b!==entry.lmsBatteryRaw||nowB-entry.lmsBatteryAt>=10000){entry.lmsBatteryRaw=b;entry.applyBattery(b,nowB);}}
+   }
+   if(values.screen!==undefined&&values.screen!==""){
+    var on=values.screen!=="0";
+    if(!entry.screenKnown){entry.screenKnown=true;entry.screenOn=on;if(!on)entry.screenSleep();}
+    else if(on!==entry.screenOn){entry.screenOn=on;if(on)entry.screenWake();else entry.screenSleep();}
+    if(!on)entry.screenIdleTick();
+   }
   };
   xhr.open("GET","file:///tmp/lms-player.status");xhr.send();
  }
@@ -774,6 +813,7 @@ Rectangle {
   entry.lmsQueue=[];entry.lmsTitle="";entry.lmsArtist="";entry.lmsAlbum="";entry.lmsArtwork="";entry.lmsTrackId=-1;
   entry.lyricsLines=[];entry.lyricsSynced=false;entry.lyricsIndex=-1;entry.lyricsState="idle";entry.lyricsMessage="";entry.lyricsTrackId="";entry.lyricsOnCover=false;entry.pageJumpOpen=false;entry.pageJumpValue="";
   entry.lmsVolumeReachable=false;entry.volumeDragging=false;entry.volumePending=-1;entry.seekDragging=false;entry.seekPreview=0;
+  entry.lmsBattery=-1;entry.lmsBatteryAt=0;entry.lmsBatteryRaw=-1;entry.screenOn=true;entry.screenKnown=false;entry.wifiIdleOff=false;entry.wifiIdleSince=0;entry.queuePollAt=0;
   entry.page=pageComponent.createObject(entry.rootItem,{});
   if(!entry.page){entry.pageOpen=false;return;}
   entry.readKey();entry.readFx();
@@ -782,21 +822,22 @@ Rectangle {
   if(!entry.pageOpen)return;
   entry.wifiOff();
   entry.closeWifiPage();entry.fxPageOpen=false;entry.libraryOpen=false;entry.allOpen=false;entry.playerOpen=false;entry.queueOpen=false;entry.albumOpen=false;entry.albumReturn="";entry.playerReturnArtist=false;entry.searchOpen=false;entry.searchInputOpen=false;entry.artistOpen=false;entry.volumeDragging=false;entry.volumePending=-1;entry.seekDragging=false;entry.pageJumpOpen=false;entry.pageJumpValue="";
-  entry.pageOpen=false;entry.requestEpoch++;entry.wifiPending=false;
+  entry.pageOpen=false;entry.requestEpoch++;entry.wifiPending=false;entry.screenOn=true;entry.screenKnown=false;entry.wifiIdleOff=false;entry.wifiIdleSince=0;entry.queuePollAt=0;
   if(entry.page){entry.page.destroy();entry.page=null;}
  }
  function uninstall(){entry.closePage();}
  Component.onDestruction:uninstall()
  Timer {interval:1500;repeat:true;running:!entry.homeItem||(entry.homeItem.visible&&entry.nativeApp&&!entry.nativeApp.visible);onTriggered:entry.refresh()}
- Timer {interval:200;repeat:true;running:entry.pageOpen;onTriggered:entry.refreshPaint()}
- Timer {interval:1000;repeat:true;running:entry.pageOpen;onTriggered:{entry.readStatus();entry.readFx();if(entry.uiOpen())entry.pollUiStatus();entry.refreshPaint();}}
- Timer {interval:2000;repeat:true;running:entry.pageOpen&&entry.key!=="";onTriggered:entry.refreshWifi()}
- Timer {interval:700;repeat:true;running:entry.wifiPageOpen&&entry.wifiScanning;onTriggered:entry.pollWifiScan()}
- Timer {interval:700;repeat:true;running:entry.wifiPageOpen&&entry.wifiConnectBusy&&entry.wifiConnectWaiting;onTriggered:entry.pollWifiConnect()}
- Timer {id:lyricTicker;interval:250;repeat:true;running:entry.playerOpen&&entry.lyricsSynced&&entry.lmsMode==="play"&&entry.lmsDuration>0&&!entry.seekDragging;onTriggered:{if(entry.lmsTime<entry.lmsDuration)entry.lmsTime=Math.min(entry.lmsDuration,entry.lmsTime+0.25);entry.updateLyricsIndex();}}
+ Timer {id:screenTimer;interval:1000;repeat:true;running:entry.pageOpen;triggeredOnStart:true;onTriggered:entry.readStatus()}
+ Timer {interval:1000;repeat:true;running:entry.pageOpen&&entry.screenOn;onTriggered:entry.readFx()}
+ Timer {interval:(entry.statusState==="playing")?1000:(entry.uiOpen()?2000:3000);repeat:true;running:entry.pageOpen&&entry.screenOn;onTriggered:{if(entry.uiOpen())entry.pollUiStatus();entry.refreshPaint();}}
+ Timer {interval:(entry.wifiPageOpen||entry.wifiConnectBusy||entry.wifiConnectWaiting||!entry.wifiUp)?2000:10000;repeat:true;running:entry.pageOpen&&entry.screenOn&&entry.key!=="";onTriggered:entry.refreshWifi()}
+ Timer {interval:700;repeat:true;running:entry.wifiPageOpen&&entry.wifiScanning&&entry.screenOn;onTriggered:entry.pollWifiScan()}
+ Timer {interval:700;repeat:true;running:entry.wifiPageOpen&&entry.wifiConnectBusy&&entry.wifiConnectWaiting&&entry.screenOn;onTriggered:entry.pollWifiConnect()}
+ Timer {id:lyricTicker;interval:250;repeat:true;running:entry.playerOpen&&entry.lyricsSynced&&entry.lmsMode==="play"&&entry.lmsDuration>0&&!entry.seekDragging&&entry.screenOn;onTriggered:{if(entry.lmsTime<entry.lmsDuration)entry.lmsTime=Math.min(entry.lmsDuration,entry.lmsTime+0.25);entry.updateLyricsIndex();}}
  Timer {id:volumeSendTimer;interval:120;repeat:false;onTriggered:entry.sendVolume()}
  Timer {id:playerOpenTimer;interval:300;repeat:false;onTriggered:{if(entry.pendingPlayer){entry.pendingPlayer=false;entry.libraryOpen=false;entry.playerOpen=true;entry.queueOpen=false;if(!entry.albumOpen)entry.allOpen=false;entry.pollUiStatus();}}}
- Timer {interval:2500;repeat:true;running:entry.pageOpen&&entry.libraryOpen&&entry.randomAlbums.length===0;onTriggered:{if(entry.wifiUp&&!entry.libraryLoading)entry.fetchLibrary();}}
+ Timer {interval:2500;repeat:true;running:entry.pageOpen&&entry.libraryOpen&&entry.randomAlbums.length===0&&entry.screenOn;onTriggered:{if(entry.wifiUp&&!entry.libraryLoading)entry.fetchLibrary();}}
  Item {x:12;y:(entry.height-height)/2;width:64;height:64;scale:Math.min(1,Math.max(0,(entry.height-4)/64))
   Rectangle {anchors.fill:parent;radius:32;color:"#000000";border.color:"#83dfc6";border.width:2;antialiasing:true}
   Text {anchors.centerIn:parent;text:"LMS";color:"#83dfc6";font.pixelSize:20;font.bold:true;font.letterSpacing:1}
@@ -1634,6 +1675,12 @@ Rectangle {
     }
    }
 
+   Item {x:parent.width-94;y:2;width:70;height:18;z:990000
+    Rectangle {x:0;y:3;width:26;height:13;radius:2;color:"transparent";border.width:1.5;border.color:entry.lmsBattery>=0?"#eaeef3":"#5c6670"}
+    Rectangle {x:26;y:6;width:3;height:7;radius:1;color:entry.lmsBattery>=0?"#eaeef3":"#5c6670"}
+    Rectangle {x:3;y:6;width:Math.max(1,Math.round(20*Math.max(0,Math.min(100,entry.lmsBattery>=0?entry.lmsBattery:0))/100));height:7;radius:1;color:"#83dfc6";visible:entry.lmsBattery>=0}
+    Text {x:34;y:0;width:36;height:18;verticalAlignment:Text.AlignVCenter;text:entry.lmsBattery>=0?entry.lmsBattery+"%":"—";color:"#eaeef3";font.pixelSize:14;font.bold:true}
+   }
    Rectangle {anchors.fill:parent;visible:entry.lmsHold;z:2000000;color:"#cc0b0f14"
     MouseArea {anchors.fill:parent}
     Text {anchors.centerIn:parent;text:"HOLD";color:"#83dfc6";font.pixelSize:48;font.bold:true}

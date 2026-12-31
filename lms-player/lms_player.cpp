@@ -63,6 +63,12 @@ static std::string g_fallback_url;
 static std::string g_fallback_ext;
 static int g_last_cur = -1;
 static uint64_t g_last_cur_ms = 0;
+// After a new stream takeover the bridge can briefly still report the old
+// track's final cur==dur.  Do not treat those stale values as the new track
+// ending, or every track transition skips one song.
+static bool g_bridge_guard = false;
+static int g_bridge_guard_cur = -1;
+static int g_bridge_guard_dur = -1;
 static int g_lms_duration_ms = 0;
 // LMS reports seek positions as song->startOffset() + player elapsed. Our
 // native URL is the whole file, so when LMS restarts the stream at an offset
@@ -84,6 +90,8 @@ static std::vector<uint8_t> g_lms_rx;
 
 static std::string g_status_state = "waiting";
 static std::string g_status_detail = "waiting for LMS";
+static int g_battery = -1;
+static bool g_screen_on = true;
 
 static void logf_(const char *fmt, ...) {
     char msg[512];
@@ -103,19 +111,23 @@ static void logf_(const char *fmt, ...) {
     fclose(f);
 }
 
+static void write_status_file() {
+    const char *tmp = "/tmp/lms-player.status.tmp";
+    FILE *f = fopen(tmp, "w");
+    if (!f) return;
+    fprintf(f, "state=%s\nplayer=%s\nserver=%s:%d\ndetail=%s\nbattery=%d\nscreen=%d\n",
+            g_status_state.c_str(), PLAYER_NAME, g_lms_host.c_str(), g_lms_port,
+            g_status_detail.c_str(), g_battery, g_screen_on ? 1 : 0);
+    fclose(f);
+    chmod(tmp, 0644);
+    rename(tmp, STATUS_PATH);
+}
+
 static void set_status(const std::string &state, const std::string &detail) {
     if (state == g_status_state && detail == g_status_detail) return;
     g_status_state = state;
     g_status_detail = detail;
-    const char *tmp = "/tmp/lms-player.status.tmp";
-    FILE *f = fopen(tmp, "w");
-    if (!f) return;
-    fprintf(f, "state=%s\nplayer=%s\nserver=%s:%d\ndetail=%s\n",
-            g_status_state.c_str(), PLAYER_NAME, g_lms_host.c_str(), g_lms_port,
-            g_status_detail.c_str());
-    fclose(f);
-    chmod(tmp, 0644);
-    rename(tmp, STATUS_PATH);
+    write_status_file();
 }
 
 static uint64_t now_ms() {
@@ -125,6 +137,45 @@ static uint64_t now_ms() {
 }
 
 static void nap_ms(int ms) { usleep((useconds_t)ms * 1000); }
+static int read_battery_percent() {
+    FILE *f = fopen("/sys/class/power_supply/battery/capacity", "r");
+    if (!f) return -1;
+    int v = -1;
+    if (fscanf(f, "%d", &v) != 1) v = -1;
+    fclose(f);
+    if (v < 0) return -1;
+    return v > 100 ? 100 : v;
+}
+
+static bool read_screen_on() {
+    FILE *f = fopen("/sys/class/leds/lcd-backlight/brightness", "r");
+    if (!f) return true;
+    int v = -1;
+    int n = fscanf(f, "%d", &v);
+    fclose(f);
+    return n == 1 ? v > 0 : true;
+}
+
+static void update_device_status(bool force_battery) {
+    bool changed = false;
+    bool screen = read_screen_on();
+    if (screen != g_screen_on) {
+        g_screen_on = screen;
+        changed = true;
+    }
+    static uint64_t last_battery_ms = 0;
+    uint64_t now = now_ms();
+    if (force_battery || now - last_battery_ms >= 10000) {
+        last_battery_ms = now;
+        int battery = read_battery_percent();
+        if (battery >= 0 && battery != g_battery) {
+            g_battery = battery;
+            changed = true;
+        }
+    }
+    if (changed) write_status_file();
+}
+
 static void on_signal(int) { g_stop = 1; }
 
 static void put16(uint8_t *p, size_t off, uint16_t v) {
@@ -193,7 +244,7 @@ static bool bridge_command(const char *cmd) {
            !strncmp(reply, "OK", 2);
 }
 
-static bool bridge_status(int *cur, int *dur, int *cloud, int *paused) {
+static bool bridge_status_raw(int *cur, int *dur, int *cloud, int *paused) {
     char reply[512];
     if (!bridge_request("STATUS", reply, sizeof reply, 0, 0)) return false;
     unsigned state = 0;
@@ -206,6 +257,33 @@ static bool bridge_status(int *cur, int *dur, int *cloud, int *paused) {
     if (dur) *dur = t;
     if (cloud) *cloud = cl;
     if (paused) *paused = ps;
+    return true;
+}
+
+
+static std::mutex g_status_cache_mu;
+static uint64_t g_status_cache_ms = 0;
+static int g_status_cache_cur = 0, g_status_cache_dur = 0;
+static int g_status_cache_cloud = 0, g_status_cache_paused = 0;
+static bool g_status_cache_valid = false;
+
+static bool bridge_status(int *cur, int *dur, int *cloud, int *paused) {
+    std::lock_guard<std::mutex> lk(g_status_cache_mu);
+    uint64_t now = now_ms();
+    if (!g_status_cache_valid || now - g_status_cache_ms >= 500) {
+        int c = 0, d = 0, cl = 0, ps = 0;
+        if (!bridge_status_raw(&c, &d, &cl, &ps)) return false;
+        g_status_cache_cur = c;
+        g_status_cache_dur = d;
+        g_status_cache_cloud = cl;
+        g_status_cache_paused = ps;
+        g_status_cache_ms = now;
+        g_status_cache_valid = true;
+    }
+    if (cur) *cur = g_status_cache_cur;
+    if (dur) *dur = g_status_cache_dur;
+    if (cloud) *cloud = g_status_cache_cloud;
+    if (paused) *paused = g_status_cache_paused;
     return true;
 }
 
@@ -282,6 +360,9 @@ static void close_stream(bool restore) {
     g_server_ts_raw = 0;
     g_last_cur = -1;
     g_last_cur_ms = 0;
+    g_bridge_guard = false;
+    g_bridge_guard_cur = -1;
+    g_bridge_guard_dur = -1;
     g_lms_duration_ms = 0;
     g_stream_offset_ms = 0;
     g_elapsed_base_ms = 0;
@@ -605,7 +686,7 @@ static void key_input_thread(const char *wanted) {
         pfd.fd = fd;
         pfd.events = POLLIN;
         pfd.revents = 0;
-        int pr = poll(&pfd, 1, 200);
+        int pr = poll(&pfd, 1, 500);
         if (pr < 0) {
             if (errno == EINTR) continue;
             close(fd);
@@ -830,6 +911,12 @@ static void process_takeover_result() {
         g_bridge_active = true;
         g_elapsed_valid = true;
         g_last_cur = -1;
+        int bc = 0, bd = 0, bcl = 0, bp = 0;
+        if (bridge_status(&bc, &bd, &bcl, &bp)) {
+            g_bridge_guard = true;
+            g_bridge_guard_cur = bc;
+            g_bridge_guard_dur = bd;
+        }
         if (kind == 1) {
             g_elapsed_base_ms = g_stream_offset_ms;
             if (g_stream_offset_ms > 0) {
@@ -988,6 +1075,10 @@ static void finish_track() {
     }
     int cur = 0, dur = 0, cloud = 0, paused = 0;
     if (!bridge_status(&cur, &dur, &cloud, &paused)) return;
+    if (g_bridge_guard) {
+        if (cur == g_bridge_guard_cur && dur == g_bridge_guard_dur) return;
+        g_bridge_guard = false;
+    }
     uint64_t now = now_ms();
     if (cur != g_last_cur) {
         g_last_cur = cur;
@@ -1141,6 +1232,7 @@ int main(int argc, char **argv) {
     unlink(STATUS_PATH);
     lms_set_hold(false);
     set_status("waiting", "starting");
+    update_device_status(true);
     logf_("starting host=%s port=%d player=%s", g_lms_host.c_str(), g_lms_port, PLAYER_NAME);
 
     while (!g_stop) {
@@ -1171,6 +1263,11 @@ int main(int argc, char **argv) {
         if (now - g_last_heartbeat >= 1000) {
             g_last_heartbeat = now;
             send_stat("STMt", 0);
+        }
+        static uint64_t device_check = 0;
+        if (now - device_check >= 500) {
+            device_check = now;
+            update_device_status(false);
         }
         process_takeover_result();
         check_pending_seek();

@@ -288,8 +288,14 @@ extern "C" void bridge_status(void *self, unsigned state, const pl::PlayStatus &
         g_real_status = reinterpret_cast<StatusFn>(
             dlsym(RTLD_NEXT, "_ZN3pst8services13playerservice14PlayController19OnPlayStatusUpdatedEjRKNS_11playservice10PlayStatusE"));
     if (self == g_target.load()) {
-        g_state.store(state);
-        logline("status self=%p state=%u", self, state);
+        unsigned previous = g_state.exchange(state);
+        static std::atomic<uint64_t> last_log_ms{0};
+        uint64_t now = now_ms();
+        uint64_t previous_ms = last_log_ms.load();
+        if (previous != state && (now - previous_ms >= 2000 || previous_ms == 0)) {
+            last_log_ms.store(now);
+            logline("status self=%p state=%u", self, state);
+        }
     }
     if (g_real_status) g_real_status(self, state, status);
 }
