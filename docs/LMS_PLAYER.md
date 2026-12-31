@@ -41,7 +41,7 @@ HELO 能力按顺序 `dsf,dff,wav,alc,flc,mp3`（顺序决定 LMS 选哪个转�
 3. 异步 `TAKEOVER http://<lms-host>:9000/music/<id>/download format=<ext> source=lms`；bridge 返回 `OK` 后进入播放状态。若主 URL 失败且扩展名/格式可回退，则 `TAKEOVER` 回退到 `/stream.mp3`（hint 用 strm 格式扩展名）。原生 TAKEOVER 成功后若 5 秒内 bridge 仍无 `cur`/`total`（Sony 映射接受但解码器放不了），也自动发同样的回退 TAKEOVER。
 4. Seek/续播：LMS 进度条 Seek 会先 `_Stop`（`strm q`），再以新的 `startOffset` 重启流（新 `strm s`）。adapter 在接管成功前 STAT elapsed 恒报 0；STMs 后 120ms 查到的 `status.time` 若 ≥1s 即视为 Seek/续播（新曲 time≈0 不触发）。原生带长度路径把 `start=<ms>` 放进 `TAKEOVER`；bridge 在 `Pause` 之后、第一次 `Play` 之前执行 `SeekTime`，所以不会先从头响几百毫秒。adapter 成功后 400ms 确认 bridge 位置（`cur >= target-500` 即通过，日志 `seek confirmed ... tries=0`）；只有 bridge 没有接受 `start` 时才退化为补发 `SEEK <time>`（每 400ms 重试、最多 6 次）。STAT elapsed 始终报 `bridge cur - offset`，避免 LMS 的 `startOffset + player elapsed` 重复计算。回退到 LMS `/stream.mp3` 时由 LMS 服务端从偏移开始发流，base 为 0。设备重启、断线重连后的续播也走此路径。
 5. 暂停/恢复/停止：`strm-p` → bridge `PAUSE 1` + `STMp`；`strm-u` → `PAUSE 0` + `STMr`；`strm-q/f` → `RESTORE` + `STMf`。
-6. 曲尾：bridge `cur >= total - 500`，或 `cur` 停滞 ≥2.5s 且接近总长（用于无长度回退流/编码器延迟）时向 LMS 发 `STMd`；LMS 自动推进队列，adapter 再处理下一首。`strm-a`（sync skip-ahead）仍未映射。
+6. 曲尾：bridge `cur >= total - 500`，或 `cur` 停滞 ≥2.5s 且接近总长（用于无长度回退流/编码器延迟）时向 LMS 发 `STMd`，随后再发 `STMu`。`STMd` 只是 decoder-ready，LMS 仍会把当前曲当作 playing；`STMu` 才标记正常结束。只发 `STMd` 会使 RandomPlay 的 Song Mix 占位 `randomplay://track` 在队列末尾无法展开（LMS 日志 `Found radio station last in the queue - don't start a mix`）；补 `STMu` 后 LMS 自动推进并展开，普通队列自然切歌仍正常。`strm-a`（sync skip-ahead）仍未映射。
 7. 每条曲目一个 generation；TAKEOVER 结果带 generation 记录，旧流/旧响应不会串到新曲目。
 
 ### 音效与设置页
@@ -71,7 +71,7 @@ LMS 入口 QML `qml/SonyLmsEntry.qml` 需注入到 `sony-cloud-body.js`；`sony-
 
 设备安装位置 / 当前参考哈希：
 
-- `/system/vendor/rockbox-zx300/network/lms-player`（264,768 字节，SHA-256 `b2427f5f2fca25d41dae28d3918c32c28ea58dc01bd9c0e5e1b900d6a5870050`）
+- `/system/vendor/rockbox-zx300/network/lms-player`（265,088 字节，SHA-256 `74658797be31c0ac747c66716355b0775ac7cf8bf200721abf6f8516d34e38e3`）
 - `/system/vendor/rockbox-zx300/libzx300_player_bridge.so`（821,704 字节，SHA-256 `773e988f5a89fb891b5dec1ee16db0e900298289e4a0b323c1afeabef7ba8323`；`TAKEOVER <url> format=<ext> [start=<ms>] [source=lms|cloud]`；三份 FX 档案）
 - `/system/vendor/rockbox-zx300/sony-cloud-body.js`（由 Remix `b77fae4` 宿主 + 当前 `qml/SonyLmsEntry.qml` 构建，含入口/设置页/音效/WiFi；本仓库不安装，SHA-256 `bf7245f341d4e9b45f8d542b864b5e1993775eb569091555bdb8a7b787666776`）
 - `/system/vendor/rockbox-zx300/sony-cloud-entry.sh`（Remix 基础件；本仓库不安装，参考 SHA-256 `94f5ae3fe4c8dd55b7d6b5de8f8bd1fd31b6504c146cff35d728b6d17d9c6e52`）

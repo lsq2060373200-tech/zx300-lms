@@ -980,6 +980,8 @@ static void finish_track() {
     if (g_sent_stmd || !g_ready || g_paused) return;
     if (!g_bridge_active) {
         send_stat("STMd", 0);
+        send_stat("STMu", 0);
+        logf_("finish: bridge inactive, sent STMd+STMu");
         g_sent_stmd = true;
         set_status("stopped", "track finished");
         return;
@@ -998,6 +1000,13 @@ static void finish_track() {
                (stalled && eff > 0 && cur >= eff - 15000);
     if (cloud == 0 || end) {
         send_stat("STMd", 0);
+        // STMd only says "decoder ready"; STMu is the normal end-of-playback
+        // signal.  Without STMu LMS keeps the finished song as "playing", so
+        // the RandomPlay "Song Mix" placeholder (randomplay://track) is not
+        // expanded when the queue reaches it.
+        send_stat("STMu", 0);
+        logf_("finish: cur=%d dur=%d cloud=%d end=%d sent STMd+STMu", cur, dur,
+              cloud, end ? 1 : 0);
         g_sent_stmd = true;
         g_bridge_active = false;
         set_status("stopped", "track finished");

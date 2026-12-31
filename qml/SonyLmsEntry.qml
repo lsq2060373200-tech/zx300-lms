@@ -417,6 +417,9 @@ Rectangle {
  function coverUrl(id,size){
   if(!id)return "";
   var s=parseInt(size,10);if(!s||s<16)s=64;
+  // Keep the display-sized variants: decoding a 400px cover just to paint a
+  // 56/64/126px thumbnail would cost extra CPU, network and image-cache RAM.
+  // No cross-size dedupe is done; Qt's image cache still reuses equal URLs.
   return "http://192.168.1.186:9000/music/"+id+"/cover_"+s+"x"+s+".jpg";
  }
  function fetchPlaylistFirstArt(playlistId,cb){
@@ -1060,7 +1063,11 @@ Rectangle {
           Rectangle {x:5;y:0;width:126;height:126;radius:10;color:"#171b20"
            Text {anchors.centerIn:parent;text:"♪";color:"#3a4652";font.pixelSize:50}
           }
-          Image {x:5;y:0;width:126;height:126;source:entry.coverUrl(modelData.artwork_track_id||modelData.id,126);sourceSize.width:126;sourceSize.height:126;fillMode:Image.PreserveAspectCrop;asynchronous:true;cache:true}
+          Loader {x:5;y:0;width:126;height:126;sourceComponent:lmsCover
+           property string coverId:modelData.artwork_track_id||modelData.id
+           onLoaded:if(item){item.coverSize=width;item.artworkId=coverId}
+           onCoverIdChanged:if(item)item.artworkId=coverId
+          }
           Text {x:0;y:130;width:136;height:18;text:modelData.album;color:"#eaeef3";font.pixelSize:16;elide:Text.ElideRight}
           Text {x:0;y:148;width:136;height:14;text:modelData.artist;color:"#a3acb8";font.pixelSize:13;elide:Text.ElideRight}
           MouseArea {anchors.fill:parent;onClicked:entry.openAlbum(modelData.id,modelData.album,modelData.artist,modelData.artwork_track_id||modelData.id)}
@@ -1086,7 +1093,11 @@ Rectangle {
           Rectangle {x:5;y:0;width:126;height:126;radius:10;color:"#171b20"
            Text {anchors.centerIn:parent;text:"♪";color:"#3a4652";font.pixelSize:50}
           }
-          Image {x:5;y:0;width:126;height:126;source:entry.coverUrl(modelData.artwork_track_id||modelData.id,126);sourceSize.width:126;sourceSize.height:126;fillMode:Image.PreserveAspectCrop;asynchronous:true;cache:true}
+          Loader {x:5;y:0;width:126;height:126;sourceComponent:lmsCover
+           property string coverId:modelData.artwork_track_id||modelData.id
+           onLoaded:if(item){item.coverSize=width;item.artworkId=coverId}
+           onCoverIdChanged:if(item)item.artworkId=coverId
+          }
           Text {x:0;y:130;width:136;height:18;text:modelData.album;color:"#eaeef3";font.pixelSize:16;elide:Text.ElideRight}
           Text {x:0;y:148;width:136;height:14;text:modelData.artist;color:"#a3acb8";font.pixelSize:13;elide:Text.ElideRight}
           MouseArea {anchors.fill:parent;onClicked:entry.openAlbum(modelData.id,modelData.album,modelData.artist,modelData.artwork_track_id||modelData.id)}
@@ -1109,7 +1120,11 @@ Rectangle {
          Rectangle {x:8;y:9;width:64;height:64;radius:8;color:"#222b34"
           Text {anchors.centerIn:parent;text:"♪";color:"#3a4652";font.pixelSize:30}
          }
-         Image {x:8;y:9;width:64;height:64;source:entry.coverUrl(artId||modelData.artwork_track_id||modelData.id,64);sourceSize.width:64;sourceSize.height:64;fillMode:Image.PreserveAspectCrop;asynchronous:true;cache:true}
+         Loader {x:8;y:9;width:64;height:64;sourceComponent:lmsCover
+          property string coverId:artId||modelData.artwork_track_id||modelData.id
+          onLoaded:if(item){item.coverSize=width;item.artworkId=coverId}
+          onCoverIdChanged:if(item)item.artworkId=coverId
+         }
          Text {x:80;y:10;width:310;text:modelData.playlist;color:"#eaeef3";font.pixelSize:20;elide:Text.ElideRight}
          Text {x:80;y:40;width:310;text:"播放列表";color:"#a3acb8";font.pixelSize:14}
          Text {x:parent.width-42;y:28;text:"▶";color:"#83dfc6";font.pixelSize:20}
@@ -1131,7 +1146,11 @@ Rectangle {
           Rectangle {x:5;y:0;width:126;height:126;radius:10;color:"#171b20"
            Text {anchors.centerIn:parent;text:"♪";color:"#3a4652";font.pixelSize:50}
           }
-          Image {x:5;y:0;width:126;height:126;source:entry.coverUrl(modelData.artwork_track_id||modelData.id,126);sourceSize.width:126;sourceSize.height:126;fillMode:Image.PreserveAspectCrop;asynchronous:true;cache:true}
+          Loader {x:5;y:0;width:126;height:126;sourceComponent:lmsCover
+           property string coverId:modelData.artwork_track_id||modelData.id
+           onLoaded:if(item){item.coverSize=width;item.artworkId=coverId}
+           onCoverIdChanged:if(item)item.artworkId=coverId
+          }
           Text {x:0;y:130;width:136;height:18;text:modelData.album;color:"#eaeef3";font.pixelSize:16;elide:Text.ElideRight}
           Text {x:0;y:148;width:136;height:14;text:modelData.artist;color:"#a3acb8";font.pixelSize:13;elide:Text.ElideRight}
           MouseArea {anchors.fill:parent;onClicked:entry.openAlbum(modelData.id,modelData.album,modelData.artist,modelData.artwork_track_id||modelData.id)}
@@ -1148,7 +1167,11 @@ Rectangle {
      Rectangle {x:16;y:10;width:56;height:56;radius:8;color:"#171b20"
       Text {anchors.centerIn:parent;text:"♪";color:"#3a4652";font.pixelSize:30}
      }
-     Image {x:16;y:10;width:56;height:56;source:entry.coverUrl(entry.lmsArtwork,56);sourceSize.width:56;sourceSize.height:56;fillMode:Image.PreserveAspectCrop;asynchronous:true;cache:true}
+     Loader {x:16;y:10;width:56;height:56;sourceComponent:lmsCover
+      property string coverId:entry.lmsArtwork
+      onLoaded:if(item){item.coverSize=width;item.artworkId=coverId}
+      onCoverIdChanged:if(item)item.artworkId=coverId
+     }
      Text {x:82;y:8;width:parent.width-232;text:entry.lmsTitle||"还没有播放";color:"#eaeef3";font.pixelSize:18;elide:Text.ElideRight}
      Text {x:82;y:36;width:parent.width-232;text:entry.lmsArtist||"从曲库选择一张专辑";color:"#a3acb8";font.pixelSize:15;elide:Text.ElideRight}
      Rectangle {x:parent.width-132;y:16;width:56;height:44;radius:12;color:"#222b34"
@@ -1177,7 +1200,11 @@ Rectangle {
       Rectangle {x:7;y:0;width:126;height:126;radius:10;color:"#171b20"
        Text {anchors.centerIn:parent;text:"♪";color:"#3a4652";font.pixelSize:50}
       }
-      Image {x:7;y:0;width:126;height:126;source:entry.coverUrl(modelData.artwork_track_id||modelData.id,126);sourceSize.width:126;sourceSize.height:126;fillMode:Image.PreserveAspectCrop;asynchronous:true;cache:true}
+      Loader {x:7;y:0;width:126;height:126;sourceComponent:lmsCover
+       property string coverId:modelData.artwork_track_id||modelData.id
+       onLoaded:if(item){item.coverSize=width;item.artworkId=coverId}
+       onCoverIdChanged:if(item)item.artworkId=coverId
+      }
       Text {x:0;y:128;width:140;height:18;text:modelData.album;color:"#eaeef3";font.pixelSize:16;elide:Text.ElideRight}
       Text {x:0;y:146;width:140;height:14;text:modelData.artist;color:"#a3acb8";font.pixelSize:13;elide:Text.ElideRight}
       MouseArea {anchors.fill:parent;onClicked:entry.openAlbum(modelData.id,modelData.album,modelData.artist,modelData.artwork_track_id||modelData.id)}
@@ -1190,7 +1217,11 @@ Rectangle {
       Rectangle {x:8;y:9;width:64;height:64;radius:8;color:"#222b34"
        Text {anchors.centerIn:parent;text:"♪";color:"#3a4652";font.pixelSize:30}
       }
-      Image {x:8;y:9;width:64;height:64;source:entry.coverUrl(artId||modelData.artwork_track_id||modelData.id,64);sourceSize.width:64;sourceSize.height:64;fillMode:Image.PreserveAspectCrop;asynchronous:true;cache:true}
+      Loader {x:8;y:9;width:64;height:64;sourceComponent:lmsCover
+       property string coverId:artId||modelData.artwork_track_id||modelData.id
+       onLoaded:if(item){item.coverSize=width;item.artworkId=coverId}
+       onCoverIdChanged:if(item)item.artworkId=coverId
+      }
       Text {x:80;y:10;width:310;text:modelData.playlist;color:"#eaeef3";font.pixelSize:20;elide:Text.ElideRight}
       Text {x:80;y:40;width:310;text:"播放列表";color:"#a3acb8";font.pixelSize:14}
       Text {x:parent.width-42;y:28;text:"▶";color:"#83dfc6";font.pixelSize:20}
@@ -1262,7 +1293,11 @@ Rectangle {
       Rectangle {visible:entry.searchMode!=="artists";x:8;y:9;width:68;height:68;radius:8;color:"#222b34"
        Text {anchors.centerIn:parent;text:"♪";color:"#3a4652";font.pixelSize:30}
       }
-      Image {visible:entry.searchMode!=="artists";x:8;y:9;width:68;height:68;source:entry.coverUrl(modelData.artwork_track_id||modelData.id,68);sourceSize.width:68;sourceSize.height:68;fillMode:Image.PreserveAspectCrop;asynchronous:true;cache:true}
+      Loader {visible:entry.searchMode!=="artists";active:entry.searchMode!=="artists";x:8;y:9;width:68;height:68;sourceComponent:lmsCover
+       property string coverId:modelData.artwork_track_id||modelData.id
+       onLoaded:if(item){item.coverSize=width;item.artworkId=coverId}
+       onCoverIdChanged:if(item)item.artworkId=coverId
+      }
       Text {x:84;y:12;width:332;text:entry.searchMode==="albums"?modelData.album:(entry.searchMode==="artists"?modelData.artist:modelData.title);color:"#eaeef3";font.pixelSize:20;elide:Text.ElideRight}
       Text {x:84;y:42;width:332;text:entry.searchMode==="albums"?modelData.artist:(entry.searchMode==="artists"?"艺术家":((modelData.artist||"")+(modelData.album?" · "+modelData.album:"")));color:"#a3acb8";font.pixelSize:14;elide:Text.ElideRight}
       MouseArea {id:searchRowHit;anchors.fill:parent;onClicked:{if(entry.searchMode==="albums")entry.openAlbum(modelData.id,modelData.album,modelData.artist,modelData.artwork_track_id||modelData.id);else if(entry.searchMode==="artists")entry.openArtist(modelData.id,modelData.artist);else entry.playTrackId(modelData.id);}}
@@ -1392,7 +1427,11 @@ Rectangle {
           Rectangle {x:5;y:0;width:126;height:126;radius:10;color:"#171b20"
            Text {anchors.centerIn:parent;text:"♪";color:"#3a4652";font.pixelSize:50}
           }
-          Image {x:5;y:0;width:126;height:126;source:entry.coverUrl(modelData.artwork_track_id||modelData.id,126);sourceSize.width:126;sourceSize.height:126;fillMode:Image.PreserveAspectCrop;asynchronous:true;cache:true}
+          Loader {x:5;y:0;width:126;height:126;sourceComponent:lmsCover
+           property string coverId:modelData.artwork_track_id||modelData.id
+           onLoaded:if(item){item.coverSize=width;item.artworkId=coverId}
+           onCoverIdChanged:if(item)item.artworkId=coverId
+          }
           Text {x:0;y:130;width:136;height:18;text:modelData.album;color:"#eaeef3";font.pixelSize:16;elide:Text.ElideRight}
           Text {x:0;y:148;width:136;height:14;text:modelData.artist;color:"#a3acb8";font.pixelSize:13;elide:Text.ElideRight}
           MouseArea {anchors.fill:parent;onClicked:entry.openAlbum(modelData.id,modelData.album,modelData.artist,modelData.artwork_track_id||modelData.id)}
@@ -1406,7 +1445,11 @@ Rectangle {
         Rectangle {x:8;y:8;width:64;height:64;radius:8;color:"#222b34"
          Text {anchors.centerIn:parent;text:"♪";color:"#3a4652";font.pixelSize:30}
         }
-        Image {x:8;y:8;width:64;height:64;source:entry.coverUrl(modelData.artwork_track_id||modelData.id,64);sourceSize.width:64;sourceSize.height:64;fillMode:Image.PreserveAspectCrop;asynchronous:true;cache:true}
+        Loader {x:8;y:8;width:64;height:64;sourceComponent:lmsCover
+         property string coverId:modelData.artwork_track_id||modelData.id
+         onLoaded:if(item){item.coverSize=width;item.artworkId=coverId}
+         onCoverIdChanged:if(item)item.artworkId=coverId
+        }
         Text {x:80;y:10;width:300;text:modelData.title;color:"#eaeef3";font.pixelSize:19;elide:Text.ElideRight}
         Text {x:80;y:40;width:300;text:(modelData.album||"")+(modelData.duration?" · "+entry.fmtTime(modelData.duration):"");color:"#a3acb8";font.pixelSize:14;elide:Text.ElideRight}
         MouseArea {anchors.fill:parent;onClicked:entry.playTrackId(modelData.id)}
@@ -1430,7 +1473,11 @@ Rectangle {
     Rectangle {x:24;y:112;width:132;height:132;radius:10;color:"#171b20"
      Text {anchors.centerIn:parent;text:"♪";color:"#3a4652";font.pixelSize:56}
     }
-    Image {x:24;y:112;width:132;height:132;source:entry.coverUrl(entry.albumArtwork,132);sourceSize.width:132;sourceSize.height:132;fillMode:Image.PreserveAspectCrop;asynchronous:true;cache:true}
+    Loader {x:24;y:112;width:132;height:132;sourceComponent:lmsCover
+     property string coverId:entry.albumArtwork
+     onLoaded:if(item){item.coverSize=width;item.artworkId=coverId}
+     onCoverIdChanged:if(item)item.artworkId=coverId
+    }
     Text {x:172;y:112;width:284;height:56;text:entry.albumTitle;color:"#eaeef3";font.pixelSize:24;font.bold:true;wrapMode:Text.Wrap;elide:Text.ElideRight}
     Text {x:172;y:176;width:284;height:22;text:entry.albumArtist;color:"#a3acb8";font.pixelSize:15;elide:Text.ElideRight}
     Rectangle {x:172;y:204;width:132;height:40;radius:20;color:playAllHit.pressed?"#6bc9b2":"#83dfc6"
@@ -1443,7 +1490,11 @@ Rectangle {
       Rectangle {x:8;y:8;width:64;height:64;radius:8;color:"#222b34"
        Text {anchors.centerIn:parent;text:"♪";color:"#3a4652";font.pixelSize:30}
       }
-      Image {x:8;y:8;width:64;height:64;source:entry.coverUrl(entry.albumArtwork||modelData.artwork_track_id||modelData.id,64);sourceSize.width:64;sourceSize.height:64;fillMode:Image.PreserveAspectCrop;asynchronous:true;cache:true}
+      Loader {x:8;y:8;width:64;height:64;sourceComponent:lmsCover
+       property string coverId:entry.albumArtwork||modelData.artwork_track_id||modelData.id
+       onLoaded:if(item){item.coverSize=width;item.artworkId=coverId}
+       onCoverIdChanged:if(item)item.artworkId=coverId
+      }
       Text {x:80;y:10;width:290;text:modelData.title;color:"#eaeef3";font.pixelSize:19;elide:Text.ElideRight}
       Text {x:80;y:40;width:290;text:(modelData.artist||"")+(modelData.album?" · "+modelData.album:"");color:"#a3acb8";font.pixelSize:14;elide:Text.ElideRight}
       Text {x:parent.width-60;y:28;width:48;horizontalAlignment:Text.AlignRight;text:entry.fmtTime(modelData.duration);color:"#a3acb8";font.pixelSize:13}
@@ -1467,7 +1518,11 @@ Rectangle {
     Rectangle {x:40;y:104;width:400;height:400;radius:18;color:"#171b20"
      Text {anchors.centerIn:parent;text:"♪";color:"#3a4652";font.pixelSize:150}
     }
-    Image {x:40;y:104;width:400;height:400;source:entry.coverUrl(entry.lmsArtwork,400);sourceSize.width:400;sourceSize.height:400;fillMode:Image.PreserveAspectCrop;asynchronous:true;cache:true}
+    Loader {x:40;y:104;width:400;height:400;sourceComponent:lmsCover
+     property string coverId:entry.lmsArtwork
+     onLoaded:if(item){item.coverSize=width;item.artworkId=coverId}
+     onCoverIdChanged:if(item)item.artworkId=coverId
+    }
     Rectangle {id:coverLyricsPanel;objectName:"LmsCoverLyricsPanel";x:40;y:104;width:400;height:400;radius:18;color:"#b30b0f14";visible:entry.lyricsOnCover;z:10;clip:true
      ListView {id:coverLyricsList;objectName:"LmsCoverLyrics";x:24;y:16;width:352;height:368;clip:true;model:entry.lyricsLines;visible:entry.lyricsOnCover&&entry.lyricsState==="ok"&&entry.lyricsLines.length>0;currentIndex:entry.lyricsIndex>=0?entry.lyricsIndex:0;spacing:4;interactive:false;boundsBehavior:ListView.StopAtBounds
       onCurrentIndexChanged:{if(entry.lyricsSynced&&entry.lyricsIndex>=0)positionViewAtIndex(entry.lyricsIndex,ListView.Center);}
@@ -1539,7 +1594,11 @@ Rectangle {
     ListView {id:queueList;objectName:"LmsQueueList";x:24;y:116;width:432;height:parent.height-116;clip:true;spacing:6;model:entry.lmsQueue
      delegate: Rectangle {width:queueList.width;height:80;radius:12;color:parseInt(modelData["playlist index"],10)===entry.lmsCurIndex?"#1e2a2f":"#171b20";border.width:1;border.color:parseInt(modelData["playlist index"],10)===entry.lmsCurIndex?"#83dfc6":"#28313a"
       Rectangle {x:8;y:8;width:64;height:64;radius:8;color:"#222b34";Text {anchors.centerIn:parent;text:"♪";color:"#3a4652";font.pixelSize:30}}
-      Image {x:8;y:8;width:64;height:64;source:entry.coverUrl(modelData.artwork_track_id||modelData.id,64);sourceSize.width:64;sourceSize.height:64;fillMode:Image.PreserveAspectCrop;asynchronous:true;cache:true}
+      Loader {x:8;y:8;width:64;height:64;sourceComponent:lmsCover
+       property string coverId:modelData.artwork_track_id||modelData.id
+       onLoaded:if(item){item.coverSize=width;item.artworkId=coverId}
+       onCoverIdChanged:if(item)item.artworkId=coverId
+      }
       Text {x:80;y:10;width:300;text:modelData.title;color:"#eaeef3";font.pixelSize:19;elide:Text.ElideRight}
       Text {x:80;y:40;width:300;text:(modelData.artist||"")+" · "+(modelData.album||"");color:"#a3acb8";font.pixelSize:14;elide:Text.ElideRight}
       Text {x:parent.width-60;y:28;width:48;horizontalAlignment:Text.AlignRight;text:entry.fmtTime(modelData.duration);color:"#a3acb8";font.pixelSize:13}
@@ -1579,6 +1638,32 @@ Rectangle {
     MouseArea {anchors.fill:parent}
     Text {anchors.centerIn:parent;text:"HOLD";color:"#83dfc6";font.pixelSize:48;font.bold:true}
     Text {anchors.horizontalCenter:parent.horizontalCenter;y:parent.height/2+58;text:"按键已锁定";color:"#a3acb8";font.pixelSize:20}
+   }
+
+   Component {id:lmsCover
+    Item {id:coverRoot
+     property string artworkId:""
+     property int coverSize:0
+     property int attempts:0
+     property bool failed:false
+     Image {id:coverImage;anchors.fill:parent
+      source:coverRoot.artworkId.length&&coverRoot.coverSize>0?entry.coverUrl(coverRoot.artworkId,coverRoot.coverSize)+(coverRoot.attempts>0?"?retry="+coverRoot.attempts:""):""
+      sourceSize.width:coverRoot.coverSize;sourceSize.height:coverRoot.coverSize
+      fillMode:Image.PreserveAspectCrop;asynchronous:true;cache:true
+      onStatusChanged:{
+       if(status===Image.Ready){coverRoot.failed=false;coverRetry.stop();}
+       else if(status===Image.Error){
+        if(coverRoot.attempts<3){coverRetry.interval=coverRoot.attempts===0?1000:(coverRoot.attempts===1?3000:6000);coverRetry.restart();}
+        else {coverRoot.failed=true;}
+       }
+      }
+     }
+     Rectangle {anchors.fill:parent;visible:coverImage.status===Image.Loading||coverRetry.running||coverRoot.failed;color:coverRoot.failed?"#66000000":"#55000000"
+      Text {anchors.centerIn:parent;text:coverRoot.failed?"↻":"···";color:coverRoot.failed?"#83dfc6":"#eaeef3";font.pixelSize:Math.max(12,Math.min(34,coverRoot.width*0.22));font.bold:true}
+     }
+     Timer {id:coverRetry;repeat:false;onTriggered:{coverRoot.attempts++;coverRoot.failed=false;}}
+     onArtworkIdChanged:{attempts=0;failed=false;coverRetry.stop();}
+    }
    }
 
   }
