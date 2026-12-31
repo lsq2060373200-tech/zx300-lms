@@ -43,6 +43,10 @@ Rectangle {
  property int searchTotal:0
  property int searchPage:1
  property int searchPageCount:1
+ property bool pageJumpOpen:false
+ property string pageJumpKind:"all"
+ property string pageJumpValue:""
+ property var pageJumpKeys:["1","2","3","4","5","6","7","8","9","清","0","退"]
  property bool searchLoading:false
  property int searchEpoch:0
  property bool searchInputOpen:false
@@ -135,6 +139,7 @@ Rectangle {
  property int lmsTrackId:-1
  property var lyricsLines:[]
  property bool lyricsSynced:false
+ property bool lyricsOnCover:false
  property int lyricsIndex:-1
  property string lyricsState:"idle"
  property string lyricsMessage:""
@@ -563,6 +568,29 @@ Rectangle {
  function searchPrev(){entry.searchGoPage(entry.searchPage-1);}
  function searchNext(){entry.searchGoPage(entry.searchPage+1);}
  function searchJump(d){entry.searchGoPage(entry.searchPage+d);}
+ function openPageJump(kind){
+  if(kind==="all"&&!entry.allOpen)return;
+  if(kind==="search"&&!entry.searchOpen)return;
+  entry.pageJumpKind=kind;entry.pageJumpValue="";entry.pageJumpOpen=true;
+ }
+ function closePageJump(){entry.pageJumpOpen=false;entry.pageJumpValue="";}
+ function pageJumpAppend(d){
+  d=String(d||"");
+  if(entry.pageJumpValue.length>=4)return;
+  if(entry.pageJumpValue===""&&d==="0")return;
+  entry.pageJumpValue+=d;
+ }
+ function pageJumpBackspace(){entry.pageJumpValue=entry.pageJumpValue.slice(0,-1);}
+ function pageJumpClear(){entry.pageJumpValue="";}
+ function pageJumpConfirm(){
+  if(!entry.pageJumpOpen)return;
+  var p=parseInt(entry.pageJumpValue,10);
+  if(isNaN(p)||p<1)return;
+  var kind=entry.pageJumpKind;
+  entry.pageJumpOpen=false;entry.pageJumpValue="";
+  if(kind==="all"){var m=Math.max(1,entry.allPageCount);entry.allGoPage(Math.min(p,m));}
+  else{var m2=Math.max(1,entry.searchPageCount);entry.searchGoPage(Math.min(p,m2));}
+ }
  function runSearch(page){
   var q=String(entry.searchQuery||"").replace(/^\s+|\s+$/g,"");
   page=Math.max(1,page||1);
@@ -637,6 +665,7 @@ Rectangle {
  }
  function nextTrack(){entry.lmsRpc(entry.lmsMac,["playlist","index","+1"],function(){});}
  function prevTrack(){entry.lmsRpc(entry.lmsMac,["playlist","index","-1"],function(){});}
+ function toggleCoverLyrics(){entry.lyricsOnCover=!entry.lyricsOnCover;entry.refreshPaint();}
  function modeLabel(){if(entry.lmsRepeat===2||entry.lmsRepeat===1)return "循环";if(entry.lmsShuffle>0)return "随机";return "顺序";}
  function setPlayMode(mode){
   var sh=0,rep=0;
@@ -749,7 +778,7 @@ Rectangle {
   entry.fxEqBands=[0,0,0,0,0,0,0,0,0,0];
   entry.libraryOpen=false;entry.allOpen=false;entry.playerOpen=false;entry.queueOpen=false;entry.albumOpen=false;entry.allMode="albums";entry.albumId="";entry.albumTitle="";entry.albumArtist="";entry.albumArtwork="";entry.albumTracks=[];entry.albumLoading=false;entry.allPage=1;entry.allPageCount=1;entry.allTotal=0;entry.albumReturn="";entry.playerReturnArtist=false;entry.searchOpen=false;entry.searchInputOpen=false;entry.searchQuery="";entry.searchAlbums=[];entry.searchArtists=[];entry.searchTracks=[];entry.searchTotal=0;entry.searchPage=1;entry.searchPageCount=1;entry.searchLoading=false;entry.searchPinyin="";entry.artistOpen=false;entry.artistId="";entry.artistName="";entry.artistAlbums=[];entry.artistTracks=[];entry.artistLoading=false;
   entry.lmsQueue=[];entry.lmsTitle="";entry.lmsArtist="";entry.lmsAlbum="";entry.lmsArtwork="";entry.lmsTrackId=-1;
-  entry.lyricsLines=[];entry.lyricsSynced=false;entry.lyricsIndex=-1;entry.lyricsState="idle";entry.lyricsMessage="";entry.lyricsTrackId="";
+  entry.lyricsLines=[];entry.lyricsSynced=false;entry.lyricsIndex=-1;entry.lyricsState="idle";entry.lyricsMessage="";entry.lyricsTrackId="";entry.lyricsOnCover=false;entry.pageJumpOpen=false;entry.pageJumpValue="";
   entry.lmsVolumeReachable=false;entry.volumeDragging=false;entry.volumePending=-1;entry.seekDragging=false;entry.seekPreview=0;
   entry.page=pageComponent.createObject(entry.rootItem,{});
   if(!entry.page){entry.pageOpen=false;return;}
@@ -758,7 +787,7 @@ Rectangle {
  function closePage(){
   if(!entry.pageOpen)return;
   entry.wifiOff();
-  entry.closeWifiPage();entry.fxPageOpen=false;entry.libraryOpen=false;entry.allOpen=false;entry.playerOpen=false;entry.queueOpen=false;entry.albumOpen=false;entry.albumReturn="";entry.playerReturnArtist=false;entry.searchOpen=false;entry.searchInputOpen=false;entry.artistOpen=false;entry.volumeDragging=false;entry.volumePending=-1;entry.seekDragging=false;
+  entry.closeWifiPage();entry.fxPageOpen=false;entry.libraryOpen=false;entry.allOpen=false;entry.playerOpen=false;entry.queueOpen=false;entry.albumOpen=false;entry.albumReturn="";entry.playerReturnArtist=false;entry.searchOpen=false;entry.searchInputOpen=false;entry.artistOpen=false;entry.volumeDragging=false;entry.volumePending=-1;entry.seekDragging=false;entry.pageJumpOpen=false;entry.pageJumpValue="";
   entry.pageOpen=false;entry.requestEpoch++;entry.wifiPending=false;
   if(entry.page){entry.page.destroy();entry.page=null;}
  }
@@ -1188,7 +1217,12 @@ Rectangle {
       Text {anchors.centerIn:parent;text:"上一页";color:"#eaeef3";font.pixelSize:15}
       MouseArea {anchors.fill:parent;enabled:entry.allPage>1&&!entry.allLoading;onClicked:entry.allPrev()}
      }
-     Text {width:132;height:44;horizontalAlignment:Text.AlignHCenter;verticalAlignment:Text.AlignVCenter;text:"第 "+entry.allPage+" / "+Math.max(1,entry.allPageCount)+" 页";color:"#eaeef3";font.pixelSize:14}
+     Rectangle {objectName:"LmsAllPageJump";width:132;height:44;radius:12;color:allJumpHit.pressed?"#222b34":"#171b20"
+      Column {anchors.centerIn:parent;spacing:-2
+       Text {text:"第 "+entry.allPage+" / "+Math.max(1,entry.allPageCount)+" 页";color:"#eaeef3";font.pixelSize:14}
+      }
+      MouseArea {id:allJumpHit;anchors.fill:parent;onClicked:entry.openPageJump("all")}
+     }
      Rectangle {width:94;height:44;radius:12;color:"#222b34";opacity:entry.allPage>=entry.allPageCount||entry.allLoading?0.45:1
       Text {anchors.centerIn:parent;text:"下一页";color:"#eaeef3";font.pixelSize:15}
       MouseArea {anchors.fill:parent;enabled:entry.allPage<entry.allPageCount&&!entry.allLoading;onClicked:entry.allNext()}
@@ -1252,7 +1286,12 @@ Rectangle {
       Text {anchors.centerIn:parent;text:"上一页";color:"#eaeef3";font.pixelSize:15}
       MouseArea {anchors.fill:parent;enabled:entry.searchPage>1&&!entry.searchLoading;onClicked:entry.searchPrev()}
      }
-     Text {width:132;height:44;horizontalAlignment:Text.AlignHCenter;verticalAlignment:Text.AlignVCenter;text:"第 "+entry.searchPage+" / "+Math.max(1,entry.searchPageCount)+" 页";color:"#eaeef3";font.pixelSize:14}
+     Rectangle {objectName:"LmsSearchPageJump";width:132;height:44;radius:12;color:searchJumpHit.pressed?"#222b34":"#171b20"
+      Column {anchors.centerIn:parent;spacing:-2
+       Text {text:"第 "+entry.searchPage+" / "+Math.max(1,entry.searchPageCount)+" 页";color:"#eaeef3";font.pixelSize:14}
+      }
+      MouseArea {id:searchJumpHit;anchors.fill:parent;onClicked:entry.openPageJump("search")}
+     }
      Rectangle {width:94;height:44;radius:12;color:"#222b34";opacity:entry.searchPage>=entry.searchPageCount||entry.searchLoading?0.45:1
       Text {anchors.centerIn:parent;text:"下一页";color:"#eaeef3";font.pixelSize:15}
       MouseArea {anchors.fill:parent;enabled:entry.searchPage<entry.searchPageCount&&!entry.searchLoading;onClicked:entry.searchNext()}
@@ -1434,61 +1473,67 @@ Rectangle {
       MouseArea {id:playerBackHit;anchors.fill:parent;onClicked:entry.closePlayer()}
      }
     }
-    Rectangle {x:140;y:108;width:200;height:200;radius:14;color:"#171b20"
-     Text {anchors.centerIn:parent;text:"♪";color:"#3a4652";font.pixelSize:80}
+    Rectangle {x:40;y:104;width:400;height:400;radius:18;color:"#171b20"
+     Text {anchors.centerIn:parent;text:"♪";color:"#3a4652";font.pixelSize:150}
     }
-    Image {x:140;y:108;width:200;height:200;source:entry.coverUrl(entry.lmsArtwork,200);sourceSize.width:200;sourceSize.height:200;fillMode:Image.PreserveAspectCrop;asynchronous:true;cache:true}
-    Text {x:24;y:316;width:432;horizontalAlignment:Text.AlignHCenter;text:entry.lmsTitle||"—";color:"#eaeef3";font.pixelSize:24;font.bold:true;elide:Text.ElideRight}
-    Text {x:24;y:348;width:432;horizontalAlignment:Text.AlignHCenter;text:entry.lmsArtist||"未知艺术家";color:"#a3acb8";font.pixelSize:16;elide:Text.ElideRight}
-    Text {x:24;y:372;width:432;horizontalAlignment:Text.AlignHCenter;text:entry.lmsAlbum||"";color:"#68737f";font.pixelSize:13;elide:Text.ElideRight}
-    Rectangle {x:24;y:398;width:432;height:6;radius:3;color:"#28313a"
-     Rectangle {width:parent.width*Math.max(0,Math.min(1,entry.seekDragging?entry.seekPreview:(entry.lmsDuration>0?entry.lmsTime/entry.lmsDuration:0)));height:parent.height;radius:3;color:"#83dfc6"}
+    Image {x:40;y:104;width:400;height:400;source:entry.coverUrl(entry.lmsArtwork,400);sourceSize.width:400;sourceSize.height:400;fillMode:Image.PreserveAspectCrop;asynchronous:true;cache:true}
+    Rectangle {id:coverLyricsPanel;objectName:"LmsCoverLyricsPanel";x:40;y:104;width:400;height:400;radius:18;color:"#b30b0f14";visible:entry.lyricsOnCover;z:10;clip:true
+     ListView {id:coverLyricsList;objectName:"LmsCoverLyrics";x:24;y:16;width:352;height:368;clip:true;model:entry.lyricsLines;visible:entry.lyricsOnCover&&entry.lyricsState==="ok"&&entry.lyricsLines.length>0;currentIndex:entry.lyricsIndex>=0?entry.lyricsIndex:0;spacing:4;interactive:false;boundsBehavior:ListView.StopAtBounds
+      onCurrentIndexChanged:{if(entry.lyricsSynced&&entry.lyricsIndex>=0)positionViewAtIndex(entry.lyricsIndex,ListView.Center);}
+      onVisibleChanged:{if(visible&&entry.lyricsSynced&&entry.lyricsIndex>=0)positionViewAtIndex(entry.lyricsIndex,ListView.Center);}
+      delegate: Text {width:coverLyricsList.width;height:38;text:modelData.text;horizontalAlignment:Text.AlignHCenter;verticalAlignment:Text.AlignVCenter;elide:Text.ElideRight;color:index===entry.lyricsIndex&&entry.lyricsSynced?"#83dfc6":"#e8edf3";font.pixelSize:index===entry.lyricsIndex&&entry.lyricsSynced?24:20}
+     }
+     Text {x:30;y:180;width:340;horizontalAlignment:Text.AlignHCenter;visible:entry.lyricsState!=="ok"||entry.lyricsLines.length===0;text:entry.lyricsState==="loading"?"歌词加载中…":(entry.lyricsState==="none"?"暂无歌词":"等待播放");color:"#e8edf3";font.pixelSize:22}
+     MouseArea {anchors.fill:parent;z:50;onClicked:entry.toggleCoverLyrics()}
     }
-    MouseArea {x:24;y:386;width:432;height:28;enabled:entry.lmsDuration>0;onPressed:{entry.seekDragging=true;entry.setSeekFromX(mouse.x,parent.width);}onPositionChanged:{if(pressed)entry.setSeekFromX(mouse.x,parent.width);}onReleased:entry.commitSeek()}
-    Text {x:24;y:408;text:entry.fmtTime(entry.seekDragging?entry.seekPreview*entry.lmsDuration:entry.lmsTime);color:"#a3acb8";font.pixelSize:13}
-    Text {x:parent.width-100;y:408;width:76;horizontalAlignment:Text.AlignRight;text:entry.fmtTime(entry.lmsDuration);color:"#a3acb8";font.pixelSize:13}
-    Rectangle {x:24;y:462;width:92;height:42;radius:21;color:"#222b34"
-     Text {anchors.centerIn:parent;text:entry.modeLabel();color:"#eaeef3";font.pixelSize:16}
+    MouseArea {x:40;y:104;width:400;height:400;z:20;onClicked:entry.toggleCoverLyrics()}
+    Text {x:24;y:512;width:432;horizontalAlignment:Text.AlignHCenter;text:entry.lmsTitle||"—";color:"#eaeef3";font.pixelSize:28;font.bold:true;elide:Text.ElideRight}
+    Text {x:24;y:546;width:432;horizontalAlignment:Text.AlignHCenter;text:entry.lmsArtist||"未知艺术家";color:"#a3acb8";font.pixelSize:18;elide:Text.ElideRight}
+    Text {x:24;y:570;width:432;horizontalAlignment:Text.AlignHCenter;text:entry.lmsAlbum||"";color:"#68737f";font.pixelSize:15;elide:Text.ElideRight}
+    Rectangle {x:24;y:592;width:432;height:8;radius:4;color:"#28313a"
+     Rectangle {width:parent.width*Math.max(0,Math.min(1,entry.seekDragging?entry.seekPreview:(entry.lmsDuration>0?entry.lmsTime/entry.lmsDuration:0)));height:parent.height;radius:4;color:"#83dfc6"}
+    }
+    MouseArea {x:24;y:578;width:432;height:28;enabled:entry.lmsDuration>0;onPressed:{entry.seekDragging=true;entry.setSeekFromX(mouse.x,parent.width);}onPositionChanged:{if(pressed)entry.setSeekFromX(mouse.x,parent.width);}onReleased:entry.commitSeek()}
+    Text {x:24;y:602;text:entry.fmtTime(entry.seekDragging?entry.seekPreview*entry.lmsDuration:entry.lmsTime);color:"#a3acb8";font.pixelSize:15}
+    Text {x:parent.width-100;y:602;width:76;horizontalAlignment:Text.AlignRight;text:entry.fmtTime(entry.lmsDuration);color:"#a3acb8";font.pixelSize:15}
+    Rectangle {x:24;y:630;width:80;height:56;radius:28;color:"#222b34"
+     Text {anchors.centerIn:parent;text:entry.modeLabel();color:"#eaeef3";font.pixelSize:17}
      MouseArea {anchors.fill:parent;onClicked:entry.cycleMode()}
     }
-    Rectangle {x:144;y:454;width:56;height:56;radius:28;color:"#222b34"
-     Text {anchors.centerIn:parent;text:"上一首";color:"#eaeef3";font.pixelSize:12}
+    Rectangle {x:109;y:618;width:74;height:74;radius:37;color:"#222b34"
+     Text {anchors.centerIn:parent;text:"上一首";color:"#eaeef3";font.pixelSize:15}
      MouseArea {anchors.fill:parent;onClicked:entry.prevTrack()}
     }
-    Rectangle {x:204;y:446;width:72;height:72;radius:36;color:"#83dfc6"
-     Text {anchors.centerIn:parent;text:entry.lmsMode==="play"?"暂停":"播放";color:"#10251d";font.pixelSize:18;font.bold:true}
+    Rectangle {x:188;y:608;width:104;height:104;radius:52;color:"#83dfc6"
+     Text {anchors.centerIn:parent;text:entry.lmsMode==="play"?"暂停":"播放";color:"#10251d";font.pixelSize:23;font.bold:true}
      MouseArea {anchors.fill:parent;onClicked:entry.togglePlay()}
     }
-    Rectangle {x:284;y:454;width:56;height:56;radius:28;color:"#222b34"
-     Text {anchors.centerIn:parent;text:"下一首";color:"#eaeef3";font.pixelSize:12}
+    Rectangle {x:297;y:618;width:74;height:74;radius:37;color:"#222b34"
+     Text {anchors.centerIn:parent;text:"下一首";color:"#eaeef3";font.pixelSize:15}
      MouseArea {anchors.fill:parent;onClicked:entry.nextTrack()}
     }
-    Rectangle {x:364;y:462;width:92;height:42;radius:21;color:"#222b34"
+    Rectangle {x:376;y:630;width:80;height:56;radius:28;color:"#222b34"
      Text {anchors.centerIn:parent;text:"播放队列";color:"#eaeef3";font.pixelSize:16}
      MouseArea {anchors.fill:parent;onClicked:{entry.queueOpen=true;entry.playerOpen=false;entry.pollUiStatus();}}
     }
-    Rectangle {x:24;y:530;width:432;height:44;radius:14;color:"#171b20";opacity:entry.lmsVolumeReachable?1:0.55
-     Text {x:14;y:14;text:"音量";color:"#eaeef3";font.pixelSize:15}
-     Rectangle {x:68;y:16;width:286;height:12;radius:6;color:"#28313a"
-      Rectangle {width:parent.width*Math.max(0,Math.min(1,entry.lmsVolume/120));height:parent.height;radius:6;color:"#83dfc6"}
+    Rectangle {x:0;y:parent.height-64;width:parent.width;height:64;color:"#14191e";opacity:entry.lmsVolumeReachable?1:0.55
+     Rectangle {x:0;y:0;width:parent.width;height:1;color:"#28313a"}
+     Text {x:24;y:20;text:"音量";color:"#eaeef3";font.pixelSize:16}
+     Rectangle {x:84;y:26;width:286;height:14;radius:7;color:"#28313a"
+      Rectangle {width:parent.width*Math.max(0,Math.min(1,entry.lmsVolume/120));height:parent.height;radius:7;color:"#83dfc6"}
       MouseArea {anchors.fill:parent;enabled:entry.lmsVolumeReachable;onPressed:{entry.volumeDragging=true;entry.setVolumeFromX(mouse.x,parent.width);}onPositionChanged:{if(pressed)entry.setVolumeFromX(mouse.x,parent.width);}onReleased:entry.volumeRelease()}
      }
-     Text {x:parent.width-62;y:12;width:50;horizontalAlignment:Text.AlignRight;text:entry.lmsVolumeReachable?Math.round(entry.lmsVolume):"--";color:entry.lmsVolumeReachable?"#83dfc6":"#a3acb8";font.pixelSize:15}
+     Text {x:parent.width-64;y:20;width:48;horizontalAlignment:Text.AlignRight;text:entry.lmsVolumeReachable?Math.round(entry.lmsVolume):"--";color:entry.lmsVolumeReachable?"#83dfc6":"#a3acb8";font.pixelSize:16}
     }
-    Text {x:24;y:586;text:"歌词";color:"#83dfc6";font.pixelSize:16;font.letterSpacing:1}
-    ListView {id:lyricsList;objectName:"LmsLyricsList";x:24;y:608;width:432;height:184;clip:true;model:entry.lyricsLines;visible:entry.lyricsState==="ok"&&entry.lyricsLines.length>0;currentIndex:entry.lyricsIndex>=0?entry.lyricsIndex:0;spacing:2
-     onCurrentIndexChanged:{if(entry.lyricsSynced&&entry.lyricsIndex>=0)positionViewAtIndex(entry.lyricsIndex,ListView.Center);}
-     delegate: Text {width:lyricsList.width;height:34;text:modelData.text;horizontalAlignment:Text.AlignHCenter;verticalAlignment:Text.AlignVCenter;elide:Text.ElideRight;color:index===entry.lyricsIndex&&entry.lyricsSynced?"#83dfc6":"#a3acb8";font.pixelSize:index===entry.lyricsIndex&&entry.lyricsSynced?19:16}
-    }
-    Text {x:24;y:640;width:432;horizontalAlignment:Text.AlignHCenter;visible:entry.lyricsState!=="ok"||entry.lyricsLines.length===0;text:entry.lyricsState==="loading"?"歌词加载中…":(entry.lyricsState==="none"?"暂无歌词":"等待播放");color:"#a3acb8";font.pixelSize:18}
 
-    MouseArea {x:24;y:462;width:92;height:42;z:1000000;onClicked:entry.cycleMode()}
-    MouseArea {x:144;y:454;width:56;height:56;z:1000000;onClicked:entry.prevTrack()}
-    MouseArea {x:204;y:446;width:72;height:72;z:1000000;onClicked:entry.togglePlay()}
-    MouseArea {x:284;y:454;width:56;height:56;z:1000000;onClicked:entry.nextTrack()}
-    MouseArea {x:364;y:462;width:92;height:42;z:1000000;onClicked:{entry.queueOpen=true;entry.playerOpen=false;entry.pollUiStatus();}}
-    MouseArea {x:24;y:386;width:432;height:28;z:1000000;enabled:entry.lmsDuration>0;onPressed:{entry.seekDragging=true;entry.setSeekFromX(mouse.x,parent.width);}onPositionChanged:{if(pressed)entry.setSeekFromX(mouse.x,parent.width);}onReleased:entry.commitSeek()}
-    MouseArea {x:92;y:546;width:286;height:12;z:1000000;enabled:entry.lmsVolumeReachable;onPressed:{entry.volumeDragging=true;entry.setVolumeFromX(mouse.x,286);}onPositionChanged:{if(pressed)entry.setVolumeFromX(mouse.x,286);}onReleased:entry.volumeRelease()}   }
+    MouseArea {x:24;y:630;width:80;height:56;z:1000000;onClicked:entry.cycleMode()}
+    MouseArea {x:109;y:618;width:74;height:74;z:1000000;onClicked:entry.prevTrack()}
+    MouseArea {x:188;y:608;width:104;height:104;z:1000000;onClicked:entry.togglePlay()}
+    MouseArea {x:297;y:618;width:74;height:74;z:1000000;onClicked:entry.nextTrack()}
+    MouseArea {x:376;y:630;width:80;height:56;z:1000000;onClicked:{entry.queueOpen=true;entry.playerOpen=false;entry.pollUiStatus();}}
+    MouseArea {x:24;y:578;width:432;height:28;z:1000000;enabled:entry.lmsDuration>0;onPressed:{entry.seekDragging=true;entry.setSeekFromX(mouse.x,parent.width);}onPositionChanged:{if(pressed)entry.setSeekFromX(mouse.x,parent.width);}onReleased:entry.commitSeek()}
+    MouseArea {x:84;y:762;width:286;height:14;z:1000000;enabled:entry.lmsVolumeReachable;onPressed:{entry.volumeDragging=true;entry.setVolumeFromX(mouse.x,286);}onPositionChanged:{if(pressed)entry.setVolumeFromX(mouse.x,286);}onReleased:entry.volumeRelease()}
+   }
 
    Rectangle {id:queuePage;objectName:"LmsQueuePage";anchors.fill:parent;visible:entry.queueOpen;z:500000;color:"#101418"
     MouseArea {anchors.fill:parent}
@@ -1511,6 +1556,32 @@ Rectangle {
      }
     }
     Text {x:24;y:200;width:432;horizontalAlignment:Text.AlignHCenter;visible:entry.lmsQueue.length===0;text:"队列为空";color:"#a3acb8";font.pixelSize:20}
+   }
+
+   Rectangle {id:pageJumpOverlay;objectName:"LmsPageJumpOverlay";anchors.fill:parent;visible:entry.pageJumpOpen;z:1000000;color:"#101418"
+    MouseArea {anchors.fill:parent}
+    Rectangle {x:0;y:0;width:parent.width;height:100;color:"#14191e"
+     Text {x:24;y:27;text:"跳转页面";color:"#83dfc6";font.pixelSize:30;font.bold:true}
+     Rectangle {objectName:"LmsPageJumpCancel";x:parent.width-106;y:40;width:82;height:56;radius:28;color:pageJumpCancelHit.pressed?"#34424f":"#222b34"
+      Text {anchors.centerIn:parent;text:"取消";color:"#eaeef3";font.pixelSize:21}
+      MouseArea {id:pageJumpCancelHit;anchors.fill:parent;onClicked:entry.closePageJump()}
+     }
+    }
+    Rectangle {x:24;y:124;width:432;height:80;radius:16;color:"#171b20";border.width:1;border.color:"#33414d"
+     Text {x:0;anchors.verticalCenter:parent.verticalCenter;width:parent.width;horizontalAlignment:Text.AlignHCenter;text:entry.pageJumpValue.length>0?entry.pageJumpValue:"输入页码";color:entry.pageJumpValue.length>0?"#eaeef3":"#68737f";font.pixelSize:entry.pageJumpValue.length>0?40:26;font.bold:entry.pageJumpValue.length>0}
+    }
+    Grid {x:69;y:260;columns:3;columnSpacing:12;rowSpacing:12
+     Repeater {model:entry.pageJumpKeys
+      Rectangle {width:106;height:72;radius:12;color:pageJumpKeyHit.pressed?"#34424f":"#222b34"
+       Text {anchors.centerIn:parent;text:modelData;color:"#eaeef3";font.pixelSize:modelData.length>1?20:30}
+       MouseArea {id:pageJumpKeyHit;anchors.fill:parent;onClicked:{if(modelData==="清")entry.pageJumpClear();else if(modelData==="退")entry.pageJumpBackspace();else entry.pageJumpAppend(modelData);}}
+      }
+     }
+    }
+    Rectangle {x:24;y:604;width:432;height:64;radius:20;color:entry.pageJumpValue.length>0?"#83dfc6":"#3a4652"
+     Text {anchors.centerIn:parent;text:"跳转";color:entry.pageJumpValue.length>0?"#10251d":"#7c8792";font.pixelSize:22;font.bold:true}
+     MouseArea {id:pageJumpGoHit;anchors.fill:parent;enabled:entry.pageJumpValue.length>0;onClicked:entry.pageJumpConfirm()}
+    }
    }
 
   }

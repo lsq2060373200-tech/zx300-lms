@@ -20,7 +20,7 @@ LMS :3483 ── SlimProto（控制 + 进度/结束） ──> lms-player
 ```
 
 - LMS 播放器的能力声明按顺序为 `dsf,dff,wav,alc,flc,mp3`；顺序会影响 LMS 选的转码配置，`flc` 必须排在 `aif` 前。
-- 主路径用 LMS 自带的 `/music/<id>/download`（带 `Content-Length`、返回原始文件）让库存引擎原生播放；这不是设备下载/保存功能，只是 LMS 的曲目读取 URL。
+- 主路径用 LMS 自带的 `/music/<id>/download`（带 `Content-Length`、返回原始文件）让库存引擎原生播放；这不是设备下载/保存功能，只是 LMS 的曲目读取 URL。机身媒体键由 `lms-player` 从 `WMPORT` 输入设备读取后经 LMS JSON-RPC 转发（见下文）。
 - LMS 的 `/stream.mp3` 没有 `Content-Length`，库存 PlayerService 会在结尾前约 5.4 秒停住；因此只在明确失败或格式不能原生解码时回退到它。
 - 进度条 Seek：LMS 会停流后以新的 `startOffset` 重启流；`lms-player` 读取 `status.time`，在 `TAKEOVER` 上带 `start=<ms>`，bridge 在第一次 `Play` 前先 `SeekTime` 到该位置（不会先从头播几百毫秒），并把 STAT elapsed 换算成相对值，避免 LMS 的 `startOffset + elapsed` 重复计算。之后 adapter 只做位置确认；只有 bridge 没有接受 `start` 时才退化为补发 `SEEK`。设备重启/断线重连续播也走同一路径。
 - 曲尾由 bridge 的 `cur/total` 判定并发送 `STMd`，LMS 自动进入队列下一首；也支持暂停/恢复/停止与自动下一首。
@@ -47,16 +47,18 @@ scripts/build.sh                 构建脚本（adapter + bridge + bridge-ctl）
 
 - 随机专辑、最近更新、播放列表、专辑；专辑在曲库中以缩略图展示，点专辑进入专辑详情（含曲目列表、播放全部、单曲点播）。
 - 最近更新页只取最新 200 张；**最近更新/全部专辑按一行 3 个、共 4 行、每页 12 张**（最近 17 页、全部专辑 142 页）；播放列表和搜索结果仍每页 10 条；均带上一页/下一页和 ±10 页翻页。
-- 封面使用 LMS 自带的缩放接口 `cover_<size>x<size>.jpg` 获取展示所需最小尺寸：专辑卡片/网格 126、专辑详情封面 132、搜索结果 68、歌单/曲目/队列 64、迷你播放器 56、播放页 200；不再下载原图。
+- 封面使用 LMS 自带的缩放接口 `cover_<size>x<size>.jpg` 获取展示所需最小尺寸：专辑卡片/网格 126、专辑详情封面 132、搜索结果 68、歌单/曲目/队列 64、迷你播放器 56、播放页 400；不再下载原图。
 - 卡片和列表文字同步放大：专辑卡片标题/艺术家 16/13，歌单与搜索行标题 20/19、副标题 14，曲库各分区标题 19，列表行高相应增加。
-- 播放页支持播放/暂停、上一首/下一首、顺序/随机/循环、播放队列、进度跳转、音量条；歌词请求带 `timestamps:1`，按播放时间高亮并滚动（要求 LMS 返回带时间戳歌词；本机 Daphile 的 MusicArtistInfo 插件可返回带时间戳 LRC）。
+- 播放页使用 400px 封面、放大后的播放/上一首/下一首/模式/队列按键，音量条贴底；歌词移到封面上，以半透明深色层显示并保留同步高亮；点封面切换显示/隐藏，默认隐藏（每次进入 LMS 页面重置）。歌词请求带 `timestamps:1`（要求 LMS 返回带时间戳歌词；本机 Daphile 的 MusicArtistInfo 插件可返回带时间戳 LRC）。
+- 最近更新/全部专辑/搜索的分页页码可点击；点击后弹出数字键盘，输入页码跳转（超出页数会夹到最后一页）。播放列表仍 10 条/页。
+- 实体媒体键：`lms-player` 直接监听 `WMPORT` 输入设备（`/dev/input/eventN` 名为 `WMPORT`）的 `KEY_PLAYPAUSE` / `KEY_NEXTSONG` / `KEY_PREVIOUSSONG`，在 LMS 活跃时转发为 LMS 暂停/播放、下一首、上一首。普通系统音量键不受影响；LMS 不活跃时不拦截，仍由库存播放器处理。
 - 无头主页也保留音量条。
 - 搜索模式：专辑 / 艺术家 / 单曲三个分类，每页 10 条；专辑结果进入专辑详情，艺术家进入艺术家页（专辑 + 单曲），单曲直接播放。设备没有系统输入法，搜索键盘内置拼音候选表和英文模式；拼音候选表基于当前曲库汉字生成（当前库外的生僻字可能不在候选表），目前没有假名/其他文字的专用输入键盘。
 - 页面返回按钮已下移到 y=40，以避开顶部在 ADB 合成触摸下不响应的区域。
 
 ## 与 ZX300 Remix 的关系
 
-**ZX300 Remix 主仓库自 2026-12-31 的 `31ea769` 起已移除 LMS 代码和入口**（`lms-player`、`SonyLmsEntry.qml`、`docs/LMS_PLAYER.md`、`sony-cloud-entry.sh` 启动块、QML 构建注入、bridge 的 `format=<ext>` 支持）。本仓库是 LMS 代码的独立归属。当前设备仍保留 LMS 安装，且 `sony-cloud-body.js` 已更新为 Remix `b77fae4` 宿主 + 本仓库当前 QML 的构建结果（SHA-256 `797bacb47632e912421bac7d87eaa8df6871204ab3406ac83a44eb199d53cb7f`），其中包含本仓库最新设置页/音效/WiFi/曲库代码。
+**ZX300 Remix 主仓库自 2026-12-31 的 `31ea769` 起已移除 LMS 代码和入口**（`lms-player`、`SonyLmsEntry.qml`、`docs/LMS_PLAYER.md`、`sony-cloud-entry.sh` 启动块、QML 构建注入、bridge 的 `format=<ext>` 支持）。本仓库是 LMS 代码的独立归属。当前设备仍保留 LMS 安装，且 `sony-cloud-body.js` 已更新为 Remix `b77fae4` 宿主 + 本仓库当前 QML 的构建结果（SHA-256 `bf7245f341d4e9b45f8d542b864b5e1993775eb569091555bdb8a7b787666776`），其中包含本仓库最新设置页/音效/WiFi/曲库代码。
 
 本仓库不重新实现 Remix 基础，设备上仍需要有：
 
@@ -91,9 +93,9 @@ sh scripts/build.sh
 
 参考设备上当前部署的产物（供比对；换工具链/源码后哈希可能不同）：
 
-- `lms-player`：255,560 字节，SHA-256 `e4705d95e5cfd192449d669ee7e60015a54d488b584f1b6fb6848118dedb2b37`
+- `lms-player`：260,072 字节，SHA-256 `18ff1397375efd09d6d7c715df828bde082f9c56d042baa9a08bd878edea3198`
 - `libzx300_player_bridge.so`：818,532 字节，SHA-256 `9a4989862aa706239dc4d6cacef411cd732c9ec5d11a5456dc46b65ed2c2ff30`
-- `sony-cloud-body.js`：608,780 字节，SHA-256 `797bacb47632e912421bac7d87eaa8df6871204ab3406ac83a44eb199d53cb7f`（不在本仓库；由 Remix `b77fae4` 宿主 + 本仓库 QML 构建）
+- `sony-cloud-body.js`：613,342 字节，SHA-256 `bf7245f341d4e9b45f8d542b864b5e1993775eb569091555bdb8a7b787666776`（不在本仓库；由 Remix `b77fae4` 宿主 + 本仓库 QML 构建）
 
 ## 安装
 

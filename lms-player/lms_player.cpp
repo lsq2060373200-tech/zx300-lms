@@ -13,12 +13,15 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <dirent.h>
 #include <fcntl.h>
+#include <linux/input.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <strings.h>
 #include <sys/socket.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/types.h>
@@ -392,6 +395,94 @@ static std::string lms_json_string(const std::string &json, const char *key) {
         }
     }
     return out;
+}
+
+static std::string lms_mac_string() {
+    std::string mac;
+    char part[8];
+    for (int i = 0; i < 6; ++i) {
+        snprintf(part, sizeof part, "%s%02x", i ? ":" : "", kMac[i]);
+        mac += part;
+    }
+    return mac;
+}
+
+static std::string lms_rpc(const std::string &command) {
+    std::string body = "{\"id\":9001,\"method\":\"slim.request\",\"params\":[\"" +
+                       lms_mac_string() + "\"," + command + "]}";
+    return lms_web_post(0, body);
+}
+
+// Physical side buttons arrive on the WMPORT input device as standard media
+// keys.  The stock app's own play-state changes are blocked by the bridge while
+// LMS owns the engine, so forward these keys to LMS explicitly.
+static void lms_media_key(int code) {
+    if (code != KEY_PLAYPAUSE && code != KEY_NEXTSONG && code != KEY_PREVIOUSSONG)
+        return;
+    int cur = 0, dur = 0, cloud = 0, paused = 0;
+    if (!bridge_status(&cur, &dur, &cloud, &paused) || !cloud) {
+        logf_("hardware key %d ignored (LMS not active)", code);
+        return;
+    }
+    if (code == KEY_PLAYPAUSE) {
+        std::string status = lms_rpc("[\"status\",\"-\",\"1\",\"tags:u\"]");
+        std::string mode = lms_json_string(status, "mode");
+        if (mode == "play")
+            lms_rpc("[\"pause\",\"1\"]");
+        else if (mode == "pause")
+            lms_rpc("[\"pause\",\"0\"]");
+        else
+            lms_rpc("[\"play\"]");
+        logf_("hardware key playpause mode=%s", mode.empty() ? "unknown" : mode.c_str());
+    } else if (code == KEY_NEXTSONG) {
+        lms_rpc("[\"playlist\",\"index\",\"+1\"]");
+        logf_("hardware key next");
+    } else if (code == KEY_PREVIOUSSONG) {
+        lms_rpc("[\"playlist\",\"index\",\"-1\"]");
+        logf_("hardware key previous");
+    }
+}
+
+static int open_wmport() {
+    for (int i = 0; i < 16; ++i) {
+        char path[40];
+        snprintf(path, sizeof path, "/dev/input/event%d", i);
+        int fd = open(path, O_RDONLY);
+        if (fd < 0) continue;
+        char name[64] = {0};
+        if (ioctl(fd, EVIOCGNAME(sizeof name), name) > 0 && !strcmp(name, "WMPORT"))
+            return fd;
+        close(fd);
+    }
+    return -1;
+}
+
+static void wmport_key_thread() {
+    logf_("WMPORT key thread starting");
+    int fd = -1;
+    while (!g_stop) {
+        if (fd < 0) {
+            fd = open_wmport();
+            if (fd < 0) {
+                nap_ms(1000);
+                continue;
+            }
+            logf_("WMPORT key input opened");
+        }
+        struct input_event ev;
+        ssize_t n = read(fd, &ev, sizeof ev);
+        if (n == (ssize_t)sizeof ev) {
+            if (ev.type == EV_KEY && ev.value == 1)
+                lms_media_key(ev.code);
+        } else if (n < 0 && errno == EINTR) {
+            continue;
+        } else {
+            close(fd);
+            fd = -1;
+            nap_ms(500);
+        }
+    }
+    if (fd >= 0) close(fd);
 }
 
 static std::string url_extension(const std::string &url) {
@@ -866,6 +957,7 @@ int main(int argc, char **argv) {
     g_lms_host = argc > 1 ? argv[1] : "192.168.1.186";
     g_lms_port = argc > 2 ? atoi(argv[2]) : 3483;
     g_lms_addr.s_addr = inet_addr(g_lms_host.c_str());
+    std::thread(wmport_key_thread).detach();
     signal(SIGPIPE, SIG_IGN);
     signal(SIGTERM, on_signal);
     signal(SIGINT, on_signal);

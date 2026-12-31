@@ -50,6 +50,14 @@ HELO 能力按顺序 `dsf,dff,wav,alc,flc,mp3`（顺序决定 LMS 选哪个转�
 - bridge 的本地 HTTP（`127.0.0.1:18756`）新增 LMS 端点：`/lms-status`、`/lms-dsee`、`/lms-direct`、`/lms-fx`、`/lms-type`、`/lms-eq`。`/lms-*` 只在 LMS 为活动 source 时应用到硬件，`/r256-*` 只在网易云活动时应用；两者分别读写自己的档案文件，供 UI 读取和编辑。
 - QML 设置页：`qml/SonyLmsEntry.qml` 主页有“音效”入口和独立的“选择 WiFi”栏；音效页为单页滚动（没有额外标签页），包含 DSEE HX（类型）、直接源、动态音量均衡器、均衡器（10 段增益）、DC 相位线性器（类型）、黑胶唱片处理器（类型）。页面用 `/lms-*` 接口，因此不会改到主系统或网易云档案。WiFi 选择页复用 File Sharing 的 `zxdav` `wifi/*` 接口，支持扫描/列表/密码键盘；进入 LMS 页按需联网，关闭后断开。
 
+## 实体媒体键
+
+- `lms-player` 启动时会扫描 `/dev/input/event*`，按 `EVIOCGNAME` 找到名为 `WMPORT` 的输入设备并持续读取。
+- 监听的键码：`KEY_PLAYPAUSE`、`KEY_NEXTSONG`、`KEY_PREVIOUSSONG`；按键按下值 1 时触发，忽略长按重复。
+- 只有在 bridge 报告 `cloud=1`（LMS 占用库存引擎）时才处理；其它状态仍交给库存播放器。
+- 播放/暂停先通过 LMS JSON-RPC `status` 读取 `mode`，再发 `pause 1`、`pause 0` 或 `play`；下一首/上一首发 `playlist index +1/-1`。
+- 音量键不在监听范围；bridge 仍会拦截库存 app 自己的 `ChangePlayState`，避免它覆盖 LMS 状态。
+
 ## 构建与安装
 
 本仓库自带 `scripts/build.sh`（见 [README](../README.md)）。需要 ARM C++17 工具链；bridge 还需要设备 Sony sysroot/libs（不可再分发，自备）。产物：
@@ -62,9 +70,9 @@ LMS 入口 QML `qml/SonyLmsEntry.qml` 需注入到 `sony-cloud-body.js`；`sony-
 
 设备安装位置 / 当前参考哈希：
 
-- `/system/vendor/rockbox-zx300/network/lms-player`（255,560 字节，SHA-256 `e4705d95e5cfd192449d669ee7e60015a54d488b584f1b6fb6848118dedb2b37`）
-- `/system/vendor/rockbox-zx300/libzx300_player_bridge.so`（316,444 字节，SHA-256 `135a5ac1e26bfafa00fb687cd8f9396144bd203ec3fa0af16d6bcb59e604673f`；`TAKEOVER <url> format=<ext> [start=<ms>] [source=lms|cloud]`；三份 FX 档案）
-- `/system/vendor/rockbox-zx300/sony-cloud-body.js`（由 Remix `b77fae4` 宿主 + 当前 `qml/SonyLmsEntry.qml` 构建，含入口/设置页/音效/WiFi；本仓库不安装，SHA-256 `3e14a88816f9507bca7fd49cab2bafb9b7a4f0ca7ec99e2a5d173268e013063e`）
+- `/system/vendor/rockbox-zx300/network/lms-player`（260,072 字节，SHA-256 `18ff1397375efd09d6d7c715df828bde082f9c56d042baa9a08bd878edea3198`）
+- `/system/vendor/rockbox-zx300/libzx300_player_bridge.so`（818,532 字节，SHA-256 `9a4989862aa706239dc4d6cacef411cd732c9ec5d11a5456dc46b65ed2c2ff30`；`TAKEOVER <url> format=<ext> [start=<ms>] [source=lms|cloud]`；三份 FX 档案）
+- `/system/vendor/rockbox-zx300/sony-cloud-body.js`（由 Remix `b77fae4` 宿主 + 当前 `qml/SonyLmsEntry.qml` 构建，含入口/设置页/音效/WiFi；本仓库不安装，SHA-256 `bf7245f341d4e9b45f8d542b864b5e1993775eb569091555bdb8a7b787666776`）
 - `/system/vendor/rockbox-zx300/sony-cloud-entry.sh`（Remix 基础件；本仓库不安装，参考 SHA-256 `94f5ae3fe4c8dd55b7d6b5de8f8bd1fd31b6504c146cff35d728b6d17d9c6e52`）
 
 拆分前由 `sony-cloud-entry.sh` 在 QML 注入时启动 `lms-player`；Remix `31ea769` 之后该启动块已移除。adapter 只连接 LMS 地址/端口，不主动请求 WiFi。页面关闭后 WiFi 断开，adapter 继续等待下一次连接。
@@ -94,8 +102,8 @@ LMS 入口 QML `qml/SonyLmsEntry.qml` 需注入到 `sony-cloud-body.js`；`sony-
 - Seek 只在原生带长度路径上实测（FLAC/MP3）；Ogg/Opus/WavPack/MPC 等走 5 秒回退的格式，Seek 时先试原生（无进度）再回退 LMS 流，可能多等 5 秒；回退流从 LMS 服务端偏移开始，尚未用库内对应格式曲目端到端验证。
 - “无重启瞬间”的 Seek 需要本仓库 bridge 的 `start=<ms>` 支持。换回旧 bridge 时 adapter 会退化为 TAKEOVER 后补发 `SEEK`，功能仍可用但会先从头响几百毫秒。
 - 白名单里的 Ogg/Opus/WavPack/MPC 在本机库存解码器上不会原生起播（AAC/WMA 可以）；adapter 5 秒无进度后回退 LMS `/stream.mp3`（无 `Content-Length`，末尾约 5.4 秒可能丢失，自动下一首靠停滞/时长补偿）。白名单外的格式和失败主 URL 也走同一回退。该 5 秒监控与回退尚未用 LMS 曲库中的对应格式曲目端到端验证（曲库没有 Ogg/Opus/WavPack/MPC 曲目），但回退 TAKEOVER 本身已在自动下一首的回退路径上验证过。
-- 状态页不是曲库浏览页；曲库选择、队列和下一首仍用手机 xTune 或 LMS Web。
+- 设备端曲库/搜索 UI 已包含专辑、艺术家、单曲和队列；声音控制仍可通过 LMS Web、手机 xTune 或 LMS 本机。
 - 页面 WiFi 控制复用 `zxdav` 的本地接口；如果禁用 `zxdav`/文件共享服务，页面不会自动联网，需要先恢复该服务。
 - 当前 `sony-cloud-body.js` 是 Remix `b77fae4` 宿主 + 本仓库 QML 的生成件；Remix `31ea769` 已移除 LMS 注入，直接重建 Remix 不会生成带 LMS 入口的 body。本仓库不保存该生成件。
 - 满屏布局：主页/音效/WiFi 均使用紧凑头部（height 100）和全屏内容。音效 Flickable 从 y=116 铺到屏幕底部，WiFi 列表从 y=210 铺到底部，密码键盘从 y=300 铺到底部；之前为避开 native 顶/底区域而做的高头部/短内容已撤掉。
-- 返回按钮现在位于各页顶部 y=22；在 ADB 合成触摸测试中未能可靠触发（页面内 DSEE 开关可触发），真机手指仍需确认。若真机也不灵敏，可在页面中段增加浮动返回按钮，不建议恢复大顶部空栏。WiFi 密码键盘同样只做了布局检查，未完成真实联网验证。
+- 主要页面返回按钮已下移到 y=40（原理同顶部约 60px 的 ADB 合成触摸不响应区域）；真机手指仍需确认。WiFi 密码键盘同样只做了布局检查，未完成真实联网验证。
