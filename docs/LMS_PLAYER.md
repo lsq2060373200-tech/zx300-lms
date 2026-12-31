@@ -52,8 +52,9 @@ HELO 能力按顺序 `dsf,dff,wav,alc,flc,mp3`（顺序决定 LMS 选哪个转�
 
 ## 实体媒体键
 
-- `lms-player` 启动时会扫描 `/dev/input/event*`，按 `EVIOCGNAME` 找到名为 `WMPORT` 的输入设备并持续读取。
-- 监听的键码：`KEY_PLAYPAUSE`、`KEY_NEXTSONG`、`KEY_PREVIOUSSONG`；按键按下值 1 时触发，忽略长按重复。
+- `lms-player` 启动时会扫描 `/dev/input/event*`，按 `EVIOCGNAME` 同时找到 `WMPORT` 和 `icx_key` 两个输入设备并持续读取；机身侧键实际落在 `icx_key`。
+- 监听的键码：`WMPORT` 的 `KEY_PLAYPAUSE`、`KEY_NEXTSONG`、`KEY_PREVIOUSSONG`，以及 `icx_key` 的 `KEY_ENTER`（暂停/播放）、`KEY_RIGHT`（下一首）、`KEY_LEFT`（上一首）；按键按下值 1 时触发，忽略长按重复。
+- 机身键映射来自实际按键抓取（`getevent -lt`）：按“暂停/播放、下一首、上一首”依次得到 `icx_key` 的 `KEY_ENTER`、`KEY_RIGHT`、`KEY_LEFT`。
 - 只有在 bridge 报告 `cloud=1`（LMS 占用库存引擎）时才处理；其它状态仍交给库存播放器。
 - 播放/暂停先通过 LMS JSON-RPC `status` 读取 `mode`，再发 `pause 1`、`pause 0` 或 `play`；下一首/上一首发 `playlist index +1/-1`。
 - 音量键不在监听范围；bridge 仍会拦截库存 app 自己的 `ChangePlayState`，避免它覆盖 LMS 状态。
@@ -70,7 +71,7 @@ LMS 入口 QML `qml/SonyLmsEntry.qml` 需注入到 `sony-cloud-body.js`；`sony-
 
 设备安装位置 / 当前参考哈希：
 
-- `/system/vendor/rockbox-zx300/network/lms-player`（260,072 字节，SHA-256 `18ff1397375efd09d6d7c715df828bde082f9c56d042baa9a08bd878edea3198`）
+- `/system/vendor/rockbox-zx300/network/lms-player`（260,408 字节，SHA-256 `43ffbc19bc8de8d0a8972731a23fdf18f22997c1193fa5a82f80601c95db082d`）
 - `/system/vendor/rockbox-zx300/libzx300_player_bridge.so`（818,532 字节，SHA-256 `9a4989862aa706239dc4d6cacef411cd732c9ec5d11a5456dc46b65ed2c2ff30`；`TAKEOVER <url> format=<ext> [start=<ms>] [source=lms|cloud]`；三份 FX 档案）
 - `/system/vendor/rockbox-zx300/sony-cloud-body.js`（由 Remix `b77fae4` 宿主 + 当前 `qml/SonyLmsEntry.qml` 构建，含入口/设置页/音效/WiFi；本仓库不安装，SHA-256 `bf7245f341d4e9b45f8d542b864b5e1993775eb569091555bdb8a7b787666776`）
 - `/system/vendor/rockbox-zx300/sony-cloud-entry.sh`（Remix 基础件；本仓库不安装，参考 SHA-256 `94f5ae3fe4c8dd55b7d6b5de8f8bd1fd31b6504c146cff35d728b6d17d9c6e52`）

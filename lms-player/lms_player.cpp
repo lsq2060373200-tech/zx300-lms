@@ -417,14 +417,17 @@ static std::string lms_rpc(const std::string &command) {
 // keys.  The stock app's own play-state changes are blocked by the bridge while
 // LMS owns the engine, so forward these keys to LMS explicitly.
 static void lms_media_key(int code) {
-    if (code != KEY_PLAYPAUSE && code != KEY_NEXTSONG && code != KEY_PREVIOUSSONG)
+    bool is_playpause = (code == KEY_PLAYPAUSE || code == KEY_ENTER);
+    bool is_next = (code == KEY_NEXTSONG || code == KEY_RIGHT);
+    bool is_previous = (code == KEY_PREVIOUSSONG || code == KEY_LEFT);
+    if (!is_playpause && !is_next && !is_previous)
         return;
     int cur = 0, dur = 0, cloud = 0, paused = 0;
     if (!bridge_status(&cur, &dur, &cloud, &paused) || !cloud) {
         logf_("hardware key %d ignored (LMS not active)", code);
         return;
     }
-    if (code == KEY_PLAYPAUSE) {
+    if (is_playpause) {
         std::string status = lms_rpc("[\"status\",\"-\",\"1\",\"tags:u\"]");
         std::string mode = lms_json_string(status, "mode");
         if (mode == "play")
@@ -434,40 +437,40 @@ static void lms_media_key(int code) {
         else
             lms_rpc("[\"play\"]");
         logf_("hardware key playpause mode=%s", mode.empty() ? "unknown" : mode.c_str());
-    } else if (code == KEY_NEXTSONG) {
+    } else if (is_next) {
         lms_rpc("[\"playlist\",\"index\",\"+1\"]");
         logf_("hardware key next");
-    } else if (code == KEY_PREVIOUSSONG) {
+    } else if (is_previous) {
         lms_rpc("[\"playlist\",\"index\",\"-1\"]");
         logf_("hardware key previous");
     }
 }
 
-static int open_wmport() {
+static int open_input_device(const char *wanted) {
     for (int i = 0; i < 16; ++i) {
         char path[40];
         snprintf(path, sizeof path, "/dev/input/event%d", i);
         int fd = open(path, O_RDONLY);
         if (fd < 0) continue;
         char name[64] = {0};
-        if (ioctl(fd, EVIOCGNAME(sizeof name), name) > 0 && !strcmp(name, "WMPORT"))
+        if (ioctl(fd, EVIOCGNAME(sizeof name), name) > 0 && !strcmp(name, wanted))
             return fd;
         close(fd);
     }
     return -1;
 }
 
-static void wmport_key_thread() {
-    logf_("WMPORT key thread starting");
+static void key_input_thread(const char *wanted) {
+    logf_("%s key thread starting", wanted);
     int fd = -1;
     while (!g_stop) {
         if (fd < 0) {
-            fd = open_wmport();
+            fd = open_input_device(wanted);
             if (fd < 0) {
                 nap_ms(1000);
                 continue;
             }
-            logf_("WMPORT key input opened");
+            logf_("%s key input opened", wanted);
         }
         struct input_event ev;
         ssize_t n = read(fd, &ev, sizeof ev);
@@ -957,7 +960,8 @@ int main(int argc, char **argv) {
     g_lms_host = argc > 1 ? argv[1] : "192.168.1.186";
     g_lms_port = argc > 2 ? atoi(argv[2]) : 3483;
     g_lms_addr.s_addr = inet_addr(g_lms_host.c_str());
-    std::thread(wmport_key_thread).detach();
+    std::thread(key_input_thread, "WMPORT").detach();
+    std::thread(key_input_thread, "icx_key").detach();
     signal(SIGPIPE, SIG_IGN);
     signal(SIGTERM, on_signal);
     signal(SIGINT, on_signal);
