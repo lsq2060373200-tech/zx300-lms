@@ -52,7 +52,7 @@ HELO 能力按顺序 `dsf,dff,wav,alc,flc,mp3`（顺序决定 LMS 选哪个转�
 - `build/libzx300_player_bridge.so`（来自 `bridge/zx300_player_bridge.cpp`；带 LMS `format=<ext>` 支持）
 - `build/bridge-ctl`（测试 helper，来自 `bridge/zx300_bridge_ctl.c`）
 
-LMS 入口 QML `qml/SonyLmsEntry.qml` 需由 ZX300 Remix 的构建脚本注入到 `sony-cloud-body.js`（remix 侧 `tools/build_sony_cloud_script.py` 读取 `SonyLmsEntry.qml`）；本仓库不生成该 JS。`sony-cloud-entry.sh`（remix 基础件）负责启动 `lms-player`，没有时需补上等价启动块。
+LMS 入口 QML `qml/SonyLmsEntry.qml` 需注入到 `sony-cloud-body.js`；`sony-cloud-entry.sh` 需启动 `network/lms-player`。**ZX300 Remix 主仓库自 `31ea769` 起已移除这两处 LMS 集成**（也移除了 `lms-player`、`SonyLmsEntry.qml`、本文件和 bridge 的 `format=<ext>` 支持）。当前设备仍保留拆分前的既有安装；重装/重建 Remix 后要恢复 LMS，需要自行补回入口注入和启动块（拆分前 Remix 历史 `ae2af24` 中有参考实现）。本仓库不生成 `sony-cloud-body.js`，也不包含自动注入器/安装器。
 
 设备安装位置 / 当前参考哈希：
 
@@ -61,7 +61,7 @@ LMS 入口 QML `qml/SonyLmsEntry.qml` 需由 ZX300 Remix 的构建脚本注入�
 - `/system/vendor/rockbox-zx300/sony-cloud-body.js`（由 Remix 构建生成，含入口；本仓库不安装，参考 SHA-256 `eeb2339ab4e1aa379153e3ca6b3c4ce3563130d567ee3427f09fc1b065439c5e`）
 - `/system/vendor/rockbox-zx300/sony-cloud-entry.sh`（Remix 基础件；本仓库不安装，参考 SHA-256 `94f5ae3fe4c8dd55b7d6b5de8f8bd1fd31b6504c146cff35d728b6d17d9c6e52`）
 
-`sony-cloud-entry.sh` 在 QML 注入时启动 `lms-player`；adapter 只连接 LMS 地址/端口，不主动请求 WiFi。页面关闭后 WiFi 断开，adapter 继续等待下一次连接。
+拆分前由 `sony-cloud-entry.sh` 在 QML 注入时启动 `lms-player`；Remix `31ea769` 之后该启动块已移除。adapter 只连接 LMS 地址/端口，不主动请求 WiFi。页面关闭后 WiFi 断开，adapter 继续等待下一次连接。
 
 ## 已验证（2026-12-31，LMS 9.0.3，NW-ZX300A）
 

@@ -35,21 +35,24 @@ bridge/zx300_player_bridge.cpp   桥接库源码快照（来自 ZX300 Remix，�
 bridge/playerservice_abi.hpp     Sony PlayerService ABI 头（编译 bridge 用）
 bridge/stock_effect_abi.hpp      音效 ABI 头（编译 bridge 用）
 bridge/zx300_bridge_ctl.c        bridge 协议测试 helper（可选）
-qml/SonyLmsEntry.qml             Remix 主页 LMS 入口与状态页（由 Remix 注入）
+qml/SonyLmsEntry.qml             Remix 主页 LMS 入口与状态页（需注入 sony-cloud-body.js）
 docs/LMS_PLAYER.md               详细设计与格式/验证说明
 scripts/build.sh                 构建脚本（adapter + bridge + bridge-ctl）
 ```
 
 ## 与 ZX300 Remix 的关系
 
-本仓库不重新实现 Remix 基础，设备上需要有：
+**ZX300 Remix 主仓库自 2026-12-31 的 `31ea769` 起已移除 LMS 代码和入口**（`lms-player`、`SonyLmsEntry.qml`、`docs/LMS_PLAYER.md`、`sony-cloud-entry.sh` 启动块、QML 构建注入、bridge 的 `format=<ext>` 支持）。本仓库是 LMS 代码的独立归属。当前设备仍保留拆分前的既有 LMS 安装。
+
+本仓库不重新实现 Remix 基础，设备上仍需要有：
 
 - `HgrmMediaPlayerApp` 内的 bridge 加载机制（`hgrm-bridge-launch.sh` 预载 `libzx300_player_bridge.so`）；
-- 生成并注入 `sony-cloud-body.js` 的 QML 宿主（`qml/SonyLmsEntry.qml` 需放进 Remix 的 QML 构建，由 Remix 的 `tools/build_sony_cloud_script.py` 打包）；
-- 启动 `lms-player` 的 `sony-cloud-entry.sh` 钩子；
+- QML 宿主与 `sony-cloud-body.js`（拆分前设备上的该文件仍带有 LMS 入口；重装/重建 Remix 后不再包含）；
 - 按需 WiFi 控制（`zxdav`）——入口页面的联网/断网仍复用 Remix 的本地控制接口。
 
-`bridge/zx300_player_bridge.cpp` 是 ZX300 Remix bridge 的快照，唯一 LMS 相关的行为改动是 `TAKEOVER <url> format=<ext>` 的通用扩展名支持（以及 `build_cloud_sequence` 使用该 hint）。如果你的 Remix 基础已有包含该支持的 bridge，可以直接使用 Remix 的版本，无需重复安装本仓库的 bridge。详见 [bridge/README.md](bridge/README.md)。
+Remix 重建后要让 LMS 重新出现，需要额外恢复两项设备侧集成（仓库本身不再提供）：把 `qml/SonyLmsEntry.qml` 注入 `sony-cloud-body.js`，以及让 `sony-cloud-entry.sh` 启动 `network/lms-player`。这两处在拆分前的 Remix 历史（`ae2af24`）里可以找到；本仓库目前只保存 QML、adapter 和 bridge 源码，不包含自动注入器/安装器。bridge 需使用带 `format=<ext>` 支持的版本（本仓库 `bridge/` 快照）。
+
+`bridge/zx300_player_bridge.cpp` 是 ZX300 Remix bridge 的快照，唯一 LMS 相关的行为改动是 `TAKEOVER <url> format=<ext>` 的通用扩展名支持（以及 `build_cloud_sequence` 使用该 hint）。ZX300 Remix `31ea769` 之后的 bridge 不再包含该支持，因此在这个版本之后需要本仓库的 bridge 快照（或自行加回该改动）；详见 [bridge/README.md](bridge/README.md)。
 
 ## 构建
 
@@ -93,8 +96,8 @@ adb shell 'cp /tmp/libzx300_player_bridge.so.new /system/vendor/rockbox-zx300/li
 adb reboot
 ```
 
-- `sony-cloud-body.js` 里的主页入口由 Remix 侧 QML 构建生成：把 `qml/SonyLmsEntry.qml` 放进 Remix 的 QML 源目录并重新生成 `sony-cloud-body.js`（本仓库不提供生成后的 JS）。
-- `sony-cloud-entry.sh` 中需要有启动 `network/lms-player` 的块（参考 Remix 中的对应脚本）。
+- `sony-cloud-body.js` 里的主页入口：拆分前设备上已有的 `sony-cloud-body.js` 仍带入口；Remix `31ea769` 重建后不再带。要在重建后的 Remix 上恢复，需要自行把 `qml/SonyLmsEntry.qml` 注入 `sony-cloud-body.js`（参考拆分前 Remix 历史 `ae2af24` 的 `tools/build_sony_cloud_script.py` 逻辑）；本仓库不提供生成后的 JS 或自动注入器。
+- `sony-cloud-entry.sh` 中需要有启动 `network/lms-player` 的块；Remix `31ea769` 之后该块已移除，需自行恢复（拆分前历史 `ae2af24` 有参考）。
 - 设备重启后如果还没有任何库存播放动作，bridge 的 Unix socket 不存在；LMS 自动续播的首次 `TAKEOVER` 可能失败。先让库存播放/恢复一次（或从控制端重新点一首歌）即可创建 socket。
 - 测试/调试可用 `build/bridge-ctl`，设备端路径为 `/tmp/zx300-walkman-player.sock`。
 
