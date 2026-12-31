@@ -1026,7 +1026,8 @@ static void stock_tree_info_reply(int fd) {
           g_stock_mark_valid.load() ? 1 : 0);
 }
 
-static int take_over(const char *path, const std::string &format_hint) {
+static int take_over(const char *path, const std::string &format_hint,
+                     int start_ms = 0) {
     std::lock_guard<std::mutex> op(g_op);
     void *target = g_target.load();
     if (!target) return -10;
@@ -1060,9 +1061,16 @@ static int take_over(const char *path, const std::string &format_hint) {
     {
         BridgeCallGuard guard;
         pause_rc = ctrl->ChangePlayState(pl::playstate_t::Pause);
+        if (pause_rc == 0 && start_ms > 0) {
+            // Seek while paused, before the first Play, so a seek/resume never
+            // starts a few hundred milliseconds at offset 0. SeekTime returns
+            // void; the adapter's pending-seek check confirms the position.
+            ctrl->SeekTime(pl::media_origin_t::Begin, start_ms);
+            usleep(20000);
+        }
         play_rc = pause_rc == 0 ? ctrl->ChangePlayState(pl::playstate_t::Play) : -1;
     }
-    logline("takeover pause=%d play=%d", pause_rc, play_rc);
+    logline("takeover pause=%d seek_at=%d play=%d", pause_rc, start_ms, play_rc);
     if (pause_rc != 0 || play_rc != 0) {
         if (!had_cloud) { fx_leave_cloud(); g_cloud.store(false); }
         return -21;
@@ -1363,24 +1371,42 @@ extern "C" void handle_bridge_command(int fd, const char *cmd) {
     if (!strncmp(cmd, "TAKEOVER ", 9)) {
         std::string arg(cmd + 9);
         std::string format_hint;
-        size_t sp = arg.find_last_of(' ');
-        if (sp != std::string::npos && sp + 8 < arg.size() &&
-            arg.compare(sp + 1, 7, "format=") == 0) {
-            format_hint = arg.substr(sp + 8);
-            arg.resize(sp);
-            for (char &ch : format_hint) {
-                ch = (char)tolower((unsigned char)ch);
-            }
-            bool valid = !format_hint.empty() && format_hint.size() <= 8;
-            for (char ch : format_hint) {
-                if (!isalnum((unsigned char)ch)) valid = false;
-            }
-            if (!valid) {
-                reply(fd, "ERR takeover=bad_format\n");
-                return;
+        int start_ms = 0;
+        for (;;) {
+            size_t sp = arg.find_last_of(' ');
+            if (sp == std::string::npos) break;
+            std::string tok = arg.substr(sp + 1);
+            if (tok.compare(0, 7, "format=") == 0) {
+                format_hint = tok.substr(7);
+                arg.resize(sp);
+                for (char &ch : format_hint) {
+                    ch = (char)tolower((unsigned char)ch);
+                }
+                bool valid = !format_hint.empty() && format_hint.size() <= 8;
+                for (char ch : format_hint) {
+                    if (!isalnum((unsigned char)ch)) valid = false;
+                }
+                if (!valid) {
+                    reply(fd, "ERR takeover=bad_format\n");
+                    return;
+                }
+            } else if (tok.compare(0, 6, "start=") == 0) {
+                std::string val = tok.substr(6);
+                bool valid = !val.empty() && val.size() <= 9;
+                for (char ch : val) {
+                    if (!isdigit((unsigned char)ch)) valid = false;
+                }
+                if (!valid) {
+                    reply(fd, "ERR takeover=bad_start\n");
+                    return;
+                }
+                start_ms = atoi(val.c_str());
+                arg.resize(sp);
+            } else {
+                break;
             }
         }
-        int rc = take_over(arg.c_str(), format_hint);
+        int rc = take_over(arg.c_str(), format_hint, start_ms);
         reply(fd, rc == 0 ? "OK\n" : "ERR takeover=%d\n", rc);
         return;
     }

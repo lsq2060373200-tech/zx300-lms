@@ -22,7 +22,7 @@ LMS :3483 ── SlimProto（控制 + 进度/结束） ──> lms-player
 - LMS 播放器的能力声明按顺序为 `dsf,dff,wav,alc,flc,mp3`；顺序会影响 LMS 选的转码配置，`flc` 必须排在 `aif` 前。
 - 主路径用 LMS 自带的 `/music/<id>/download`（带 `Content-Length`、返回原始文件）让库存引擎原生播放；这不是设备下载/保存功能，只是 LMS 的曲目读取 URL。
 - LMS 的 `/stream.mp3` 没有 `Content-Length`，库存 PlayerService 会在结尾前约 5.4 秒停住；因此只在明确失败或格式不能原生解码时回退到它。
-- 进度条 Seek：LMS 会停流后以新的 `startOffset` 重启流；`lms-player` 读取 `status.time`，在 bridge 上 `SEEK` 到该位置，并把 STAT elapsed 换算成相对值，避免 LMS 的 `startOffset + elapsed` 重复计算。设备重启/断线重连续播也走同一路径。
+- 进度条 Seek：LMS 会停流后以新的 `startOffset` 重启流；`lms-player` 读取 `status.time`，在 `TAKEOVER` 上带 `start=<ms>`，bridge 在第一次 `Play` 前先 `SeekTime` 到该位置（不会先从头播几百毫秒），并把 STAT elapsed 换算成相对值，避免 LMS 的 `startOffset + elapsed` 重复计算。之后 adapter 只做位置确认；只有 bridge 没有接受 `start` 时才退化为补发 `SEEK`。设备重启/断线重连续播也走同一路径。
 - 曲尾由 bridge 的 `cur/total` 判定并发送 `STMd`，LMS 自动进入队列下一首；也支持暂停/恢复/停止与自动下一首。
 
 更详细的设计、格式矩阵与限制见 [docs/LMS_PLAYER.md](docs/LMS_PLAYER.md)。
@@ -52,7 +52,7 @@ scripts/build.sh                 构建脚本（adapter + bridge + bridge-ctl）
 
 Remix 重建后要让 LMS 重新出现，需要额外恢复两项设备侧集成（仓库本身不再提供）：把 `qml/SonyLmsEntry.qml` 注入 `sony-cloud-body.js`，以及让 `sony-cloud-entry.sh` 启动 `network/lms-player`。这两处在拆分前的 Remix 历史（`ae2af24`）里可以找到；本仓库目前只保存 QML、adapter 和 bridge 源码，不包含自动注入器/安装器。bridge 需使用带 `format=<ext>` 支持的版本（本仓库 `bridge/` 快照）。
 
-`bridge/zx300_player_bridge.cpp` 是 ZX300 Remix bridge 的快照，唯一 LMS 相关的行为改动是 `TAKEOVER <url> format=<ext>` 的通用扩展名支持（以及 `build_cloud_sequence` 使用该 hint）。ZX300 Remix `31ea769` 之后的 bridge 不再包含该支持，因此在这个版本之后需要本仓库的 bridge 快照（或自行加回该改动）；详见 [bridge/README.md](bridge/README.md)。
+`bridge/zx300_player_bridge.cpp` 是 ZX300 Remix bridge 的快照，LMS 相关的行为改动是 `TAKEOVER <url> format=<ext> [start=<ms>]`：通用扩展名支持（`build_cloud_sequence` 使用该 hint），以及 `start=<ms>` 在 Pause 之后、Play 之前先 `SeekTime`，用于消除进度条 Seek 时从头起播的瞬间。ZX300 Remix `31ea769` 之后的 bridge 不再包含这些支持，因此在这个版本之后需要本仓库的 bridge 快照（或自行加回该改动）；详见 [bridge/README.md](bridge/README.md)。
 
 ## 构建
 
@@ -77,8 +77,8 @@ sh scripts/build.sh
 
 参考设备上当前部署的产物（供比对；换工具链/源码后哈希可能不同）：
 
-- `lms-player`：254,872 字节，SHA-256 `151c3935b1ec094bff9f9f12a0e3ab9408ed08765dd615430549fcbcbc7ba216`
-- `libzx300_player_bridge.so`：313,864 字节，SHA-256 `db159b031f8847ff47d96f7b21bc1f44f545019e579bab7be6c47f482a97906e`
+- `lms-player`：255,528 字节，SHA-256 `e274ec4ba320c751ae6ebb28fd3033e3eb3c43d3669bcb36a623ac17074c18a1`
+- `libzx300_player_bridge.so`：314,604 字节，SHA-256 `a420606833117dd3751e659c8ea173e9763a0c29cbc0402f16258defbeee89c7`
 
 ## 安装
 
@@ -132,6 +132,7 @@ adb reboot
 
 - `strm-a`（sync skip-ahead，多设备同步修正）尚未映射；进度条 Seek 已支持，走 LMS 的 `time` + 重启流路径。
 - Seek 只在原生带长度路径实测（FLAC/MP3）。走 5 秒回退的格式 Seek 时可能多等 5 秒，回退流从 LMS 服务端偏移开始，尚未用库内对应格式曲目端到端验证。
+- “无重启瞬间”的 Seek 需要本仓库 bridge 的 `start=<ms>` 支持（或 Remix bridge 已合入该支持）。如果换回旧 bridge，adapter 仍会退化为 TAKEOVER 后补发 `SEEK`，功能可用但会先从头响几百毫秒。
 - bridge 的 Unix socket 依赖库存 app 先调用 `SetTrackSequence`（见“安装”）。
 - 入口状态页不是曲库浏览页；页面 WiFi 控制复用 Remix 的 `zxdav` 接口，禁用该服务时不会自动联网。
 - 回退的 `/stream.mp3` 有尾音丢失/预缓冲问题；需要完整末尾时优先确保格式走原生曲目 URL。
@@ -140,7 +141,7 @@ adb reboot
 
 - FLAC `22324` 总长 30120ms，播完自动切 MP3 `23852`；MP3 总长 238527ms，播到尾自动切 FLAC。
 - DSF 265346ms、DFF 236046ms、WAV 100740ms、ALAC/M4A 329259ms、AIFF 259899ms、APE 216360ms 直连播放。
-- Seek：FLAC `time 20` → bridge `SEEK 20000` 确认 `cur=20112`、LMS time 20.69s；`time 5` 确认 `cur=5202`；`time 28` 后播完自动切 MP3。MP3 `time 60` 确认 `cur=60104`；暂停中 `time 100` 后恢复确认 `cur=100010`。设备重启续播 `time=154000` 确认 `cur=154106`；WiFi 断线重连续播 `time=109000` 确认 `cur=109104`。
+- Seek（新 bridge 起播偏移）：播放中 `time 60` → 日志 `time=60000 seek=1`、`TAKEOVER ... start=60000`、bridge 日志 `seek_at=60000`，adapter 确认 `seek confirmed target=60000 cur=60000 tries=0`（没有补发 `SEEK`）；`time 30`、暂停中 `time 45` 同样 `tries=0`。更早的功能性验证（旧 bridge + 补 SEEK）：FLAC `time 20` 确认 `cur=20112`、`time 5` 确认 `cur=5202`、`time 28` 后自动下一首；MP3 `time 60` 确认 `cur=60104`；暂停中 `time 100` 后恢复确认 `cur=100010`；设备重启续播 `time=154000`、WiFi 断线续播 `time=109000` 均确认跳到正确位置。
 - 暂停/恢复：bridge `paused` 1↔0，进度冻结/继续。
 - 本地样本经 bridge 直接 TAKEOVER：AAC 3.209s、WMA 3.195s 原生播完；Ogg/Opus/WavPack 无进度。
 - `/system` 只读；开机不自动连 WiFi。

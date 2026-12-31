@@ -533,13 +533,16 @@ static void record_takeover_result(int gen, bool ok) {
     }
 }
 
-static void start_takeover(const std::string &url, const std::string &ext, int kind) {
+static void start_takeover(const std::string &url, const std::string &ext, int kind,
+                           int start_ms = 0) {
     int gen = g_generation.load();
     g_takeover_attempt_gen.store(gen);
     g_takeover_kind.store(kind);
     g_stream_ext = ext;
-    logf_("TAKEOVER request %s format=%s kind=%d", url.c_str(), ext.c_str(), kind);
+    logf_("TAKEOVER request %s format=%s kind=%d start=%d", url.c_str(), ext.c_str(),
+          kind, start_ms);
     std::string cmd = "TAKEOVER " + url + " format=" + ext;
+    if (start_ms > 0) cmd += " start=" + std::to_string(start_ms);
     std::thread([cmd, gen]() {
         bool ok = bridge_command(cmd.c_str());
         record_takeover_result(gen, ok);
@@ -650,7 +653,7 @@ static bool start_stream(const std::string &header, uint32_t ip_be,
             std::string url = std::string("http://") + ipstr + ":" +
                               std::to_string(webport) + "/music/" +
                               std::to_string(id) + "/download";
-            start_takeover(url, track_ext, 1);
+            start_takeover(url, track_ext, 1, g_stream_offset_ms);
             return true;
         }
     }
@@ -693,7 +696,7 @@ static void check_pending_seek() {
     if (now < g_seek_due_ms) return;
     int cur = 0, dur = 0, cloud = 0, paused = 0;
     if (!bridge_status(&cur, &dur, &cloud, &paused)) return;
-    if (g_seek_tries > 0 && cur >= g_seek_target_ms - 500) {
+    if (cur >= g_seek_target_ms - 500) {
         g_seek_done = true;
         logf_("seek confirmed target=%d cur=%d tries=%d", g_seek_target_ms, cur,
               g_seek_tries);
