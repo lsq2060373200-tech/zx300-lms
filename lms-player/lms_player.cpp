@@ -413,6 +413,79 @@ static std::string lms_rpc(const std::string &command) {
     return lms_web_post(0, body);
 }
 
+static std::atomic<bool> g_lms_hold{false};
+
+static std::string lms_local_http_get(const char *path) {
+    std::string out;
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return out;
+    struct timeval tv {2, 0};
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+    struct sockaddr_in a {};
+    a.sin_family = AF_INET;
+    a.sin_port = htons(18756);
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (connect(fd, (struct sockaddr *)&a, sizeof a) < 0) { close(fd); return out; }
+    char req[512];
+    int n = snprintf(req, sizeof req,
+                     "GET %s HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n", path);
+    if (n <= 0 || !send_all(fd, (const uint8_t *)req, (size_t)n)) { close(fd); return out; }
+    char buf[4096];
+    while (out.size() < 32768) {
+        ssize_t r = recv(fd, buf, sizeof buf, 0);
+        if (r <= 0) break;
+        out.append(buf, (size_t)r);
+    }
+    close(fd);
+    size_t p = out.find("\r\n\r\n");
+    return p == std::string::npos ? std::string() : out.substr(p + 4);
+}
+
+static bool lms_bt_output(void) {
+    int mode = 0;
+    FILE *f = fopen("/data/rockbox-zx300/network/audio-mode", "r");
+    if (f) {
+        if (fscanf(f, "%d", &mode) != 1) mode = 0;
+        fclose(f);
+    }
+    if (mode) return mode == 2;
+    return access("/data/rockbox-zx300/network/sony-audio", F_OK) == 0;
+}
+
+static void lms_set_hold(bool on) {
+    bool was = g_lms_hold.exchange(on);
+    FILE *f = fopen("/tmp/lms-hold", "w");
+    if (f) { fputc(on ? '1' : '0', f); fclose(f); }
+    chmod("/tmp/lms-hold", 0644);
+    if (was != on) logf_("hold %s", on ? "engaged" : "released");
+}
+
+static void lms_sync_hold_fd(int fd) {
+    unsigned char bits[(KEY_MAX + 8) / 8];
+    memset(bits, 0, sizeof bits);
+    if (ioctl(fd, EVIOCGKEY(sizeof bits), bits) < 0) return;
+    lms_set_hold(((bits[KEY_H / 8] >> (KEY_H % 8)) & 1) != 0);
+}
+
+static void lms_volume_key(int code) {
+    std::string status = lms_local_http_get("/lms-status");
+    if (status.find("\"volume\"") == std::string::npos) {
+        logf_("hardware volume: /lms-status has no volume");
+        return;
+    }
+    int v = (int)lms_json_u64(status, "volume");
+    int step = lms_bt_output() ? 4 : 1;
+    if (code == KEY_VOLUMEDOWN) step = -step;
+    int target = v + step;
+    if (target < 0) target = 0;
+    if (target > 120) target = 120;
+    char path[64];
+    snprintf(path, sizeof path, "/lms-volume?value=%d", target);
+    lms_local_http_get(path);
+    logf_("hardware volume %s %d -> %d", code == KEY_VOLUMEUP ? "up" : "down", v, target);
+}
+
 // Physical side buttons arrive on the WMPORT input device as standard media
 // keys.  The stock app's own play-state changes are blocked by the bridge while
 // LMS owns the engine, so forward these keys to LMS explicitly.
@@ -484,10 +557,9 @@ static bool lms_media_code(int code) {
 static void key_input_thread(const char *wanted) {
     logf_("%s key thread starting", wanted);
     int fd = -1;
-    int forward_fd = -1;
     bool grabbed = false;
     bool cloud = false;
-    bool warned_forward = false;
+    bool warned_grab = false;
     uint64_t last_check = 0;
     uint64_t cloud_false_since = 0;
     while (!g_stop) {
@@ -499,13 +571,6 @@ static void key_input_thread(const char *wanted) {
             }
             grabbed = false;
             logf_("%s key input opened", wanted);
-        }
-        if (forward_fd < 0) {
-            forward_fd = open("/dev/input/event0", O_WRONLY);
-            if (forward_fd < 0 && !warned_forward) {
-                warned_forward = true;
-                logf_("%s cannot open forward device /dev/input/event0 errno=%d; stock keys not isolated", wanted, errno);
-            }
         }
         uint64_t now = now_ms();
         if (now - last_check >= 250) {
@@ -519,14 +584,19 @@ static void key_input_thread(const char *wanted) {
                     if (!cloud_false_since) cloud_false_since = now;
                     if (now - cloud_false_since >= 3000) cloud = false;
                 }
-                if (cloud && !grabbed && forward_fd >= 0) {
+                if (cloud && !grabbed) {
                     if (ioctl(fd, EVIOCGRAB, 1) == 0) {
                         grabbed = true;
                         logf_("%s grabbed for LMS", wanted);
+                        lms_sync_hold_fd(fd);
+                    } else if (!warned_grab) {
+                        warned_grab = true;
+                        logf_("%s grab failed errno=%d", wanted, errno);
                     }
                 } else if (!cloud && grabbed) {
                     ioctl(fd, EVIOCGRAB, 0);
                     grabbed = false;
+                    lms_set_hold(false);
                     logf_("%s released", wanted);
                 }
             }
@@ -541,6 +611,7 @@ static void key_input_thread(const char *wanted) {
             close(fd);
             fd = -1;
             grabbed = false;
+            lms_set_hold(false);
             nap_ms(500);
             continue;
         }
@@ -548,32 +619,37 @@ static void key_input_thread(const char *wanted) {
         struct input_event ev;
         ssize_t n = read(fd, &ev, sizeof ev);
         if (n == (ssize_t)sizeof ev) {
-            bool media = (ev.type == EV_KEY && lms_media_code(ev.code));
-            if (media) {
+            if (ev.type != EV_KEY) continue;
+            if (ev.code == KEY_H) {
+                if (grabbed) lms_set_hold(ev.value != 0);
+                continue;
+            }
+            if (grabbed && g_lms_hold.load()) continue;
+            if (ev.code == KEY_VOLUMEUP || ev.code == KEY_VOLUMEDOWN) {
+                if (cloud && ev.value == 1) lms_volume_key(ev.code);
+                continue;
+            }
+            if (lms_media_code(ev.code)) {
                 if (cloud && ev.value == 1) lms_media_key(ev.code, grabbed);
                 continue;
             }
-            if (grabbed && forward_fd >= 0) {
-                if (write(forward_fd, &ev, sizeof ev) != (ssize_t)sizeof ev) {
-                    logf_("%s forward write failed errno=%d; releasing grab", wanted, errno);
-                    ioctl(fd, EVIOCGRAB, 0);
-                    grabbed = false;
-                    close(forward_fd);
-                    forward_fd = -1;
-                }
-            }
+            /* Like the NetEase launcher, while LMS owns icx_key all other
+             * keys on this device are consumed; the stock daemon never sees
+             * media keys, volume keys or HOLD. */
+            continue;
         } else if (n < 0 && errno == EINTR) {
             continue;
         } else {
             close(fd);
             fd = -1;
             grabbed = false;
+            lms_set_hold(false);
             nap_ms(500);
         }
     }
     if (grabbed && fd >= 0) ioctl(fd, EVIOCGRAB, 0);
     if (fd >= 0) close(fd);
-    if (forward_fd >= 0) close(forward_fd);
+    lms_set_hold(false);
 }
 
 static std::string url_extension(const std::string &url) {
@@ -1054,6 +1130,7 @@ int main(int argc, char **argv) {
     signal(SIGTERM, on_signal);
     signal(SIGINT, on_signal);
     unlink(STATUS_PATH);
+    lms_set_hold(false);
     set_status("waiting", "starting");
     logf_("starting host=%s port=%d player=%s", g_lms_host.c_str(), g_lms_port, PLAYER_NAME);
 
@@ -1095,5 +1172,6 @@ int main(int argc, char **argv) {
     close_stream(true);
     if (g_lms_fd >= 0) close(g_lms_fd);
     set_status("stopped", "adapter stopped");
+    lms_set_hold(false);
     return 0;
 }

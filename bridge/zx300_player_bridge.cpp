@@ -663,6 +663,14 @@ static void fx_boot_recover() {
     g_fx_source.store(FX_SRC_STOCK);
 }
 
+static int lms_hold_flag(void) {
+    FILE *f = fopen("/tmp/lms-hold", "r");
+    if (!f) return 0;
+    int c = fgetc(f);
+    fclose(f);
+    return c == '1';
+}
+
 static void fx_render_state(const FxState *s, char *out, size_t cap) {
     char eqb[256];
     size_t used = 0;
@@ -677,9 +685,10 @@ static void fx_render_state(const FxState *s, char *out, size_t cap) {
              "{\"mode\":0,\"sourceRate\":0,\"kbps\":0,\"outputRate\":0,\"enabled\":%d,"
              "\"dn\":%d,\"eq\":%d,\"dc\":%d,\"vinyl\":%d,"
              "\"dcFilter\":%d,\"vinylType\":%d,\"dseeMode\":%d,\"eqBands\":[%s],"
-             "\"volume\":%d,\"sourceDirect\":%d,\"walkman\":1,\"isolated\":1}\n",
+             "\"volume\":%d,\"hold\":%d,\"sourceDirect\":%d,\"walkman\":1,\"isolated\":1}\n",
              enabled, s->dn, eq, s->dc_on, s->vinyl_on,
-             s->dc_type, s->vinyl_type, s->dsee_mode, eqb, lms_volume_level(), s->source_direct);
+             s->dc_type, s->vinyl_type, s->dsee_mode, eqb, lms_volume_level(),
+             lms_hold_flag(), s->source_direct);
 }
 
 static void fx_status_json(char *out, size_t cap) {

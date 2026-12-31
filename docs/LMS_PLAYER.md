@@ -52,7 +52,7 @@ HELO 能力按顺序 `dsf,dff,wav,alc,flc,mp3`（顺序决定 LMS 选哪个转�
 
 ## 实体媒体键
 
-- `lms-player` 启动时会扫描 `/dev/input/event*`，按 `EVIOCGNAME` 同时找到 `WMPORT` 和 `icx_key` 两个输入设备并持续读取；机身侧键实际落在 `icx_key`。LMS 活跃（bridge cloud=1）时对两个设备做 `EVIOCGRAB`，这样库存 daemon 不再收到媒体键；非媒体键写回 `/dev/input/event0`（物理音量/HOLD 等非媒体键的转发效果需真机确认）。cloud 短暂变为 0（换曲/接管）时保留抓取 3 秒，避免瞬间漏键给库存。同一动作 350ms 内去抖。
+- `lms-player` 启动时会扫描 `/dev/input/event*`，按 `EVIOCGNAME` 同时找到 `WMPORT` 和 `icx_key` 两个输入设备并持续读取；机身侧键实际落在 `icx_key`。LMS 活跃（bridge cloud=1）时对两个设备做 `EVIOCGRAB`，库存 daemon 不再收到任何按键。处理方式参考 `zx300_launcher.c` 的 `native_key`：媒体键转 LMS；音量键（`KEY_VOLUMEUP`/`KEY_VOLUMEDOWN`，icx 码 115/114）通过 bridge HTTP `/lms-status` 读取当前音量并调 `/lms-volume`（有线步进 1、蓝牙步进 4）；`HOLD`（`KEY_H`，icx 码 35）由 lms-player 自己记录并写 `/tmp/lms-hold`（0644），bridge 在 `/lms-status` 输出 `hold`，LMS 页面显示 HOLD 遮罩并锁定触摸。抓取期间其余键全部忽略。cloud 短暂变为 0（换曲/接管）时保留抓取 3 秒，避免瞬间漏键给库存；同一动作 350ms 内去抖。
 - 监听的键码：`WMPORT` 的 `KEY_PLAYPAUSE`、`KEY_NEXTSONG`、`KEY_PREVIOUSSONG`，以及 `icx_key` 的 `KEY_ENTER`（暂停/播放）、`KEY_RIGHT`（下一首）、`KEY_LEFT`（上一首）；按键按下值 1 时触发，忽略长按重复。
 - 机身键映射来自实际按键抓取（`getevent -lt`）：按“暂停/播放、下一首、上一首”依次得到 `icx_key` 的 `KEY_ENTER`、`KEY_RIGHT`、`KEY_LEFT`。
 - 只有在 bridge 报告 `cloud=1`（LMS 占用库存引擎）时才处理；其它状态仍交给库存播放器。bridge 在同一条件下拦截库存 `PlayController::ChangePlayState`、`NextTrack`/`PrevTrack`/`NextGroup`/`PrevGroup`，所以机身键不会同时让库存播放器切歌或改变播放状态；原生系统音频不会再跟着跳。
@@ -71,8 +71,8 @@ LMS 入口 QML `qml/SonyLmsEntry.qml` 需注入到 `sony-cloud-body.js`；`sony-
 
 设备安装位置 / 当前参考哈希：
 
-- `/system/vendor/rockbox-zx300/network/lms-player`（262,028 字节，SHA-256 `4f59ffc61adf827754f7806a76c01fc14fe16f799239028305889f4725ab672d`）
-- `/system/vendor/rockbox-zx300/libzx300_player_bridge.so`（821,524 字节，SHA-256 `4fe0a07b01bbe09506e30ccac773ab5355f942ccc2711b8d8cb15ce8875e30b9`；`TAKEOVER <url> format=<ext> [start=<ms>] [source=lms|cloud]`；三份 FX 档案）
+- `/system/vendor/rockbox-zx300/network/lms-player`（264,768 字节，SHA-256 `b2427f5f2fca25d41dae28d3918c32c28ea58dc01bd9c0e5e1b900d6a5870050`）
+- `/system/vendor/rockbox-zx300/libzx300_player_bridge.so`（821,704 字节，SHA-256 `773e988f5a89fb891b5dec1ee16db0e900298289e4a0b323c1afeabef7ba8323`；`TAKEOVER <url> format=<ext> [start=<ms>] [source=lms|cloud]`；三份 FX 档案）
 - `/system/vendor/rockbox-zx300/sony-cloud-body.js`（由 Remix `b77fae4` 宿主 + 当前 `qml/SonyLmsEntry.qml` 构建，含入口/设置页/音效/WiFi；本仓库不安装，SHA-256 `bf7245f341d4e9b45f8d542b864b5e1993775eb569091555bdb8a7b787666776`）
 - `/system/vendor/rockbox-zx300/sony-cloud-entry.sh`（Remix 基础件；本仓库不安装，参考 SHA-256 `94f5ae3fe4c8dd55b7d6b5de8f8bd1fd31b6504c146cff35d728b6d17d9c6e52`）
 

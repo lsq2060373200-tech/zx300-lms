@@ -146,6 +146,7 @@ Rectangle {
  property string lyricsTrackId:""
  property int lmsVolume:50
  property bool lmsVolumeReachable:false
+ property bool lmsHold:false
  property bool volumeDragging:false
  property int volumePending:-1
  property bool seekDragging:false
@@ -365,7 +366,7 @@ Rectangle {
   if(typeof d.dcFilter==="number")entry.fxDcFilter=d.dcFilter;
   if(typeof d.vinylType==="number")entry.fxVinylType=d.vinylType;
   if(d.eqBands&&d.eqBands.length===10)entry.fxEqBands=d.eqBands;
-  if(typeof d.volume==="number"){entry.lmsVolumeReachable=true;if(!entry.volumeDragging)entry.lmsVolume=d.volume;}else entry.lmsVolumeReachable=false;
+  if(typeof d.volume==="number"){entry.lmsVolumeReachable=true;if(!entry.volumeDragging)entry.lmsVolume=d.volume;}else entry.lmsVolumeReachable=false;if(typeof d.hold==="number"||typeof d.hold==="boolean")entry.lmsHold=!!d.hold;
  }
  function readFx(){
   if(!entry.pageOpen)return;
@@ -1582,6 +1583,12 @@ Rectangle {
      Text {anchors.centerIn:parent;text:"跳转";color:entry.pageJumpValue.length>0?"#10251d":"#7c8792";font.pixelSize:22;font.bold:true}
      MouseArea {id:pageJumpGoHit;anchors.fill:parent;enabled:entry.pageJumpValue.length>0;onClicked:entry.pageJumpConfirm()}
     }
+   }
+
+   Rectangle {anchors.fill:parent;visible:entry.lmsHold;z:2000000;color:"#cc0b0f14"
+    MouseArea {anchors.fill:parent}
+    Text {anchors.centerIn:parent;text:"HOLD";color:"#83dfc6";font.pixelSize:48;font.bold:true}
+    Text {anchors.horizontalCenter:parent.horizontalCenter;y:parent.height/2+58;text:"按键已锁定";color:"#a3acb8";font.pixelSize:20}
    }
 
   }
