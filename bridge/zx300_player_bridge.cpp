@@ -354,13 +354,16 @@ struct FxState {
     int tone_on, source_direct, clear_audio;
 };
 
-static FxState g_fx_stock{}, g_fx_cloud{};
+static FxState g_fx_stock{}, g_fx_cloud{}, g_fx_lms{};
 static bool g_fx_profiles = false;
 static std::recursive_mutex g_fx_profile_lock;
 static const int FX_EQ10 = (int)sfx::EqType::Eq10Band;
 static const char *FX_STOCK_PATH = "/data/player-bridge-guard/fx-stock";
 static const char *FX_CLOUD_PATH = "/data/player-bridge-guard/fx-cloud";
+static const char *FX_LMS_PATH = "/data/player-bridge-guard/fx-lms";
 static const char *FX_ACTIVE_PATH = "/data/player-bridge-guard/fx-cloud-active";
+enum { FX_SRC_STOCK = 0, FX_SRC_CLOUD = 1, FX_SRC_LMS = 2 };
+static std::atomic<int> g_fx_source{FX_SRC_STOCK};
 
 static sfx::EffectCtrlDmp *fx_get() {
     std::lock_guard<std::mutex> lk(g_fx_mutex);
@@ -476,37 +479,70 @@ static void fx_ensure_profiles() {
         cloud.eq_select = FX_EQ10;
         fx_write_profile(FX_CLOUD_PATH, &cloud);
     }
+    FxState lms{};
+    bool have_lms = fx_read_profile(FX_LMS_PATH, &lms);
+    if (!have_lms) {
+        lms = stock;
+        lms.source_direct = 0;
+        lms.clear_audio = 0;
+        lms.tone_on = 0;
+        lms.eq_select = FX_EQ10;
+        fx_write_profile(FX_LMS_PATH, &lms);
+    }
     g_fx_stock = stock;
     g_fx_cloud = cloud;
+    g_fx_lms = lms;
     g_fx_profiles = true;
 }
 
-static void fx_enter_cloud() {
+static void fx_enter_cloud(int source) {
     std::lock_guard<std::recursive_mutex> lk(g_fx_profile_lock);
     fx_ensure_profiles();
+    if (source != FX_SRC_LMS) source = FX_SRC_CLOUD;
+    int prev = g_fx_source.load();
+    if (prev == source) return;
     bool marker = access(FX_ACTIVE_PATH, F_OK) == 0;
-    if (!marker) {
-        fx_capture_service(&g_fx_stock);
-        fx_write_profile(FX_STOCK_PATH, &g_fx_stock);
+    if (prev == FX_SRC_STOCK) {
+        if (!marker) {
+            fx_capture_service(&g_fx_stock);
+            fx_write_profile(FX_STOCK_PATH, &g_fx_stock);
+        }
+    } else if (prev == FX_SRC_LMS) {
+        fx_capture_service(&g_fx_lms);
+        fx_write_profile(FX_LMS_PATH, &g_fx_lms);
+    } else {
+        fx_capture_service(&g_fx_cloud);
+        fx_write_profile(FX_CLOUD_PATH, &g_fx_cloud);
     }
-    FILE *mf = fopen(FX_ACTIVE_PATH, "wb");
-    if (mf) { fputs("1\n", mf); fclose(mf); }
-    fx_apply_service(&g_fx_cloud);
-    logline("fx enter cloud dsee=%d/%d/%d dn=%d eq=%d/%d dc=%d/%d vinyl=%d/%d",
-            g_fx_cloud.dsee_custom, g_fx_cloud.dsee_generic, g_fx_cloud.dsee_mode,
-            g_fx_cloud.dn, g_fx_cloud.eq_on, g_fx_cloud.eq_select,
-            g_fx_cloud.dc_on, g_fx_cloud.dc_type, g_fx_cloud.vinyl_on,
-            g_fx_cloud.vinyl_type);
+    if (!marker) {
+        FILE *mf = fopen(FX_ACTIVE_PATH, "wb");
+        if (mf) { fputs("1\n", mf); fclose(mf); }
+    }
+    g_fx_source.store(source);
+    FxState *s = source == FX_SRC_LMS ? &g_fx_lms : &g_fx_cloud;
+    fx_apply_service(s);
+    logline("fx enter %s dsee=%d/%d/%d dn=%d eq=%d/%d dc=%d/%d vinyl=%d/%d",
+            source == FX_SRC_LMS ? "lms" : "cloud",
+            s->dsee_custom, s->dsee_generic, s->dsee_mode, s->dn, s->eq_on,
+            s->eq_select, s->dc_on, s->dc_type, s->vinyl_on, s->vinyl_type);
 }
 
 static void fx_leave_cloud() {
     std::lock_guard<std::recursive_mutex> lk(g_fx_profile_lock);
     fx_ensure_profiles();
-    fx_capture_service(&g_fx_cloud);
-    fx_write_profile(FX_CLOUD_PATH, &g_fx_cloud);
+    int prev = g_fx_source.load();
+    if (prev == FX_SRC_LMS) {
+        fx_capture_service(&g_fx_lms);
+        fx_write_profile(FX_LMS_PATH, &g_fx_lms);
+    } else if (prev == FX_SRC_CLOUD) {
+        fx_capture_service(&g_fx_cloud);
+        fx_write_profile(FX_CLOUD_PATH, &g_fx_cloud);
+    }
     fx_apply_service(&g_fx_stock);
     unlink(FX_ACTIVE_PATH);
-    logline("fx leave cloud stock dsee=%d/%d dn=%d eq=%d/%d dc=%d/%d vinyl=%d/%d",
+    g_fx_source.store(FX_SRC_STOCK);
+    logline("fx leave %s stock dsee=%d/%d dn=%d eq=%d/%d dc=%d/%d vinyl=%d/%d",
+            prev == FX_SRC_LMS ? "lms" : (prev == FX_SRC_CLOUD ? "cloud" : "none"),
             g_fx_stock.dsee_custom, g_fx_stock.dsee_generic, g_fx_stock.dn,
             g_fx_stock.eq_on, g_fx_stock.eq_select, g_fx_stock.dc_on,
             g_fx_stock.dc_type, g_fx_stock.vinyl_on, g_fx_stock.vinyl_type);
@@ -521,6 +557,7 @@ static void fx_boot_recover() {
         logline("fx boot recovered stock profile");
     }
     unlink(FX_ACTIVE_PATH);
+    g_fx_source.store(FX_SRC_STOCK);
 }
 
 static void fx_render_state(const FxState *s, char *out, size_t cap) {
@@ -569,8 +606,13 @@ static void fx_handle(int fd, const char *req) {
     std::lock_guard<std::recursive_mutex> lk(g_fx_profile_lock);
     fx_ensure_profiles();
     const char *path = !strncmp(line, "GET ", 4) ? line + 4 : line;
+    bool lms = !strncmp(path, "/lms", 4);
+    const char *tail = lms ? path + 4 : (!strncmp(path, "/r256", 5) ? path + 5 : path);
+    FxState &c = lms ? g_fx_lms : g_fx_cloud;
+    const char *profile_path = lms ? FX_LMS_PATH : FX_CLOUD_PATH;
+    int source = lms ? FX_SRC_LMS : FX_SRC_CLOUD;
 
-    if (!strncmp(path, "/r256-raw", 9)) {
+    if (!strncmp(tail, "-raw", 4)) {
         FxState service{};
         fx_capture_service(&service);
         char body[1024];
@@ -578,10 +620,15 @@ static void fx_handle(int fd, const char *req) {
         fx_http_reply(fd, body);
         return;
     }
+    if (!strncmp(tail, "-status", 7)) {
+        char body[1024];
+        fx_render_state(&c, body, sizeof body);
+        fx_http_reply(fd, body);
+        return;
+    }
 
     bool changed = false;
-    FxState &c = g_fx_cloud;
-    if (!strncmp(path, "/r256-dsee", 10)) {
+    if (!strncmp(tail, "-dsee", 5)) {
         int on = fx_qint(line, "on", -1);
         if (on >= 0) {
             c.dsee_custom = on ? 1 : 0;
@@ -591,13 +638,13 @@ static void fx_handle(int fd, const char *req) {
             c.tone_on = 0;
             changed = true;
         }
-    } else if (!strncmp(path, "/r256-direct", 12)) {
+    } else if (!strncmp(tail, "-direct", 7)) {
         int on = fx_qint(line, "on", -1);
         if (on >= 0) {
             c.source_direct = on ? 1 : 0;
             changed = true;
         }
-    } else if (!strncmp(path, "/r256-fx", 8)) {
+    } else if (!strncmp(tail, "-fx", 3)) {
         int v = fx_qint(line, "dn", -1);
         if (v >= 0) c.dn = v ? 1 : 0, changed = true;
         v = fx_qint(line, "eq", -1);
@@ -615,7 +662,7 @@ static void fx_handle(int fd, const char *req) {
             c.clear_audio = 0;
             c.tone_on = 0;
         }
-    } else if (!strncmp(path, "/r256-type", 10)) {
+    } else if (!strncmp(tail, "-type", 5)) {
         const char *kp = strstr(line, "kind=");
         int v = fx_qint(line, "value", -1);
         if (kp && v >= 0) {
@@ -632,7 +679,7 @@ static void fx_handle(int fd, const char *req) {
                 changed = true;
             }
         }
-    } else if (!strncmp(path, "/r256-eq", 8)) {
+    } else if (!strncmp(tail, "-eq", 3)) {
         int band = fx_qint(line, "band", -1);
         int v = fx_qint(line, "value", -1000);
         if (band >= 0 && band < 10 && v != -1000) {
@@ -641,8 +688,8 @@ static void fx_handle(int fd, const char *req) {
         }
     }
     if (changed) {
-        if (g_cloud.load()) fx_apply_service(&c);
-        fx_write_profile(FX_CLOUD_PATH, &c);
+        if (g_cloud.load() && g_fx_source.load() == source) fx_apply_service(&c);
+        fx_write_profile(profile_path, &c);
     }
     char body[1024];
     fx_render_state(&c, body, sizeof body);
@@ -1027,7 +1074,7 @@ static void stock_tree_info_reply(int fd) {
 }
 
 static int take_over(const char *path, const std::string &format_hint,
-                     int start_ms = 0) {
+                     int start_ms = 0, int fx_source = FX_SRC_CLOUD) {
     std::lock_guard<std::mutex> op(g_op);
     void *target = g_target.load();
     if (!target) return -10;
@@ -1047,15 +1094,16 @@ static int take_over(const char *path, const std::string &format_hint,
     if (rc != 0) return rc;
     auto cloud = g_cloud_seq;
     bool had_cloud = was_cloud;
-    if (!had_cloud) fx_enter_cloud();
     g_cloud.store(true);
     int src = g_real_setseq(target, cloud);
-    logline("takeover path=%s format=%s setseq=%d", path,
-            format_hint.empty() ? "-" : format_hint.c_str(), src);
+    logline("takeover path=%s format=%s source=%s setseq=%d", path,
+            format_hint.empty() ? "-" : format_hint.c_str(),
+            fx_source == FX_SRC_LMS ? "lms" : "cloud", src);
     if (src != 0) {
-        if (!had_cloud) { fx_leave_cloud(); g_cloud.store(false); }
+        if (!had_cloud) g_cloud.store(false);
         return -20;
     }
+    fx_enter_cloud(fx_source);
     ps::PlayController *ctrl = reinterpret_cast<ps::PlayController *>(target);
     int pause_rc, play_rc;
     {
@@ -1372,6 +1420,7 @@ extern "C" void handle_bridge_command(int fd, const char *cmd) {
         std::string arg(cmd + 9);
         std::string format_hint;
         int start_ms = 0;
+        int fx_source = FX_SRC_CLOUD;
         for (;;) {
             size_t sp = arg.find_last_of(' ');
             if (sp == std::string::npos) break;
@@ -1402,11 +1451,23 @@ extern "C" void handle_bridge_command(int fd, const char *cmd) {
                 }
                 start_ms = atoi(val.c_str());
                 arg.resize(sp);
+            } else if (tok.compare(0, 7, "source=") == 0) {
+                std::string val = tok.substr(7);
+                for (char &ch : val) {
+                    ch = (char)tolower((unsigned char)ch);
+                }
+                if (val == "lms") fx_source = FX_SRC_LMS;
+                else if (val == "cloud" || val == "netease") fx_source = FX_SRC_CLOUD;
+                else {
+                    reply(fd, "ERR takeover=bad_source\n");
+                    return;
+                }
+                arg.resize(sp);
             } else {
                 break;
             }
         }
-        int rc = take_over(arg.c_str(), format_hint, start_ms);
+        int rc = take_over(arg.c_str(), format_hint, start_ms, fx_source);
         reply(fd, rc == 0 ? "OK\n" : "ERR takeover=%d\n", rc);
         return;
     }

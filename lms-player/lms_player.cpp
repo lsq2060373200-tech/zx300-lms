@@ -543,6 +543,7 @@ static void start_takeover(const std::string &url, const std::string &ext, int k
           kind, start_ms);
     std::string cmd = "TAKEOVER " + url + " format=" + ext;
     if (start_ms > 0) cmd += " start=" + std::to_string(start_ms);
+    cmd += " source=lms";
     std::thread([cmd, gen]() {
         bool ok = bridge_command(cmd.c_str());
         record_takeover_result(gen, ok);
