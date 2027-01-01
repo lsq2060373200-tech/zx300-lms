@@ -123,4 +123,3 @@ LMS 入口 QML `qml/SonyLmsEntry.qml` 需注入到 `sony-cloud-body.js`；`sony-
 - `lms-player` 本机控制口 `127.0.0.1:18091`：`GET /max-rate`、`GET /max-rate?value=<rate>`；切换后重连并重新 HELO。
 - 设置存于 `/data/rockbox-zx300/lms-max-rate`，默认 384000。
 - 实测 DXD 352.8kHz/24bit FLAC（LMS `samplerate=352800`）与 DSD256（DSF `11289600`）均原生 TAKEOVER；当前曲库无 384kHz PCM 样本。
-
