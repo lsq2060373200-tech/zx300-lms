@@ -92,7 +92,7 @@ scripts/build.sh                 构建脚本（adapter + bridge + bridge-ctl）
 
 ## 与 ZX300 Remix 的关系
 
-**ZX300 Remix 主仓库自 2026-12-31 的 `31ea769` 起已移除 LMS 代码和入口**（`lms-player`、`SonyLmsEntry.qml`、`docs/LMS_PLAYER.md`、`sony-cloud-entry.sh` 启动块、QML 构建注入、bridge 的 `format=<ext>` 支持）。本仓库是 LMS 代码的独立归属。当前设备仍保留 LMS 安装，且 `sony-cloud-body.js` 已更新为 Remix `b77fae4` 宿主 + 本仓库当前 QML 的构建结果（627,564 字节，SHA-256 `ad044ff144a5899febf6921a5c67f026c819fe6b40829b1bab63b091c234b29a`），其中包含本仓库最新设置页/音效/WiFi/曲库代码及主页 ZeroTier 手动图标。
+**ZX300 Remix 主仓库自 2026-12-31 的 `31ea769` 起已移除 LMS 代码和入口**（`lms-player`、`SonyLmsEntry.qml`、`docs/LMS_PLAYER.md`、`sony-cloud-entry.sh` 启动块、QML 构建注入、bridge 的 `format=<ext>` 支持）。本仓库是 LMS 代码的独立归属。当前设备仍保留 LMS 安装，且 `sony-cloud-body.js` 已更新为 Remix `b77fae4` 宿主 + 本仓库当前 QML 的构建结果（627,146 字节，SHA-256 `c203466e1d936323512b9b5ec6031da9a4ec21c7bb076538167ab65eb5a93ee2`），其中包含本仓库最新设置页/音效/WiFi/曲库代码及主页 ZeroTier 手动图标。
 
 本仓库不重新实现 Remix 基础，设备上仍需要有：
 
@@ -130,8 +130,8 @@ sh scripts/build.sh
 
 - `lms-player`：266,032 字节，SHA-256 `ce64398caa07eb40d7e6a0ac88da9d0f5aa37222dbb2b0d24375f7de07798a70`
 - `libzx300_player_bridge.so`：821,848 字节，SHA-256 `13e1b7446e6e8a8d0e46e71effabf87a31d42bbee59c34a26d63c8d31b22f0ed`
-- `sony-cloud-body.js`：627,564 字节，SHA-256 `ad044ff144a5899febf6921a5c67f026c819fe6b40829b1bab63b091c234b29a`（不在本仓库；由 Remix `b77fae4` 宿主 + 本仓库 QML 构建）
-- `ztctl`：37,372 字节，SHA-256 `ecec0d968c6339c6a081c0fa7f9c3e07d1175b665ad25d2b856957b19cdac1c2`（安装到 `/system/vendor/rockbox-zx300/zerotier/ztctl`）
+- `sony-cloud-body.js`：627,146 字节，SHA-256 `c203466e1d936323512b9b5ec6031da9a4ec21c7bb076538167ab65eb5a93ee2`（不在本仓库；由 Remix `b77fae4` 宿主 + 本仓库 QML 构建）
+- `ztctl`：37,140 字节，SHA-256 `fee5b6d9bfc8ebdbe4dfcf66cf0bee546699f5990ff92f882ed6b457f7218815`（安装到 `/system/vendor/rockbox-zx300/zerotier/ztctl`）
 
 ## 安装
 
@@ -195,6 +195,7 @@ adb reboot
 
 - 2027-01-01：退出释放实测：LMS 播放 FLAC（PCM RUNNING）时点右上返回，LMS mode→stop，lms-player 回到 connected，PCM 全部 closed；随后点击网易云正常打开。当时 QML body 624,421 B，SHA-256 `18da8ca80aad0a4394853e10141121f02ae772b638b14f0bc047e2877262b019`。
 - 2027-01-01：ZeroTier（仅 LMS）实测：重启后 helper 在、daemon 关闭；主页点击启动 → 网络 `d2f9778bf02036c8` 获得 `10.211.13.22/24`，自定义 planet 根在线；仅 `wlan0` 默认路由，无 0.0.0.0/0；点击关闭后 daemon 退出；启动中与启用图标均为 `#83dfc6`。未改动 WebDAV/文件共享。
+- 2027-01-01：清理审计：QML 180 个 property、129 个 function 全部有引用；移除 28 个未引用 id；清理 `ztctl` 未用头文件与 HTTP 响应的多余拷贝。回归确认主页图标启停、LMS 页面打开和返回正常；最终 body 627,146 B，helper 37,140 B。
 - 2027-01-01：封面分档实测：曲库随机/最近专辑、播放列表和迷你栏封面正常显示；缩略图共用 132/68 档缓存，播放页 400 不缓存。
 - 2027-01-01：`STMd`+`STMu` 新曲接管 guard 修复连跳两首；普通切歌仅进一首，11 项队尾 Song Mix 占位仍自动展开为 10 首。
 - 2027-01-01：电池/屏幕由 lms-player 状态文件提供；熄屏暂停 65s WiFi 断开、亮屏 15s 内重连；熄屏播放 68s 保持连接。

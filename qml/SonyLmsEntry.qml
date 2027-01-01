@@ -913,13 +913,13 @@ Rectangle {
  Component.onCompleted:entry.ztRefresh()
  Component.onDestruction:uninstall()
  Timer {interval:1500;repeat:true;running:!entry.homeItem||(entry.homeItem.visible&&entry.nativeApp&&!entry.nativeApp.visible);onTriggered:entry.refresh()}
- Timer {id:screenTimer;interval:1000;repeat:true;running:entry.pageOpen;triggeredOnStart:true;onTriggered:entry.readStatus()}
+ Timer {interval:1000;repeat:true;running:entry.pageOpen;triggeredOnStart:true;onTriggered:entry.readStatus()}
  Timer {interval:1000;repeat:true;running:entry.pageOpen&&entry.screenOn;onTriggered:entry.readFx()}
  Timer {interval:(entry.statusState==="playing")?1000:(entry.uiOpen()?2000:3000);repeat:true;running:entry.pageOpen&&entry.screenOn;onTriggered:{if(entry.uiOpen())entry.pollUiStatus();entry.refreshPaint();}}
  Timer {interval:(entry.wifiPageOpen||entry.wifiConnectBusy||entry.wifiConnectWaiting||!entry.wifiUp)?2000:10000;repeat:true;running:entry.pageOpen&&entry.screenOn&&entry.key!=="";onTriggered:entry.refreshWifi()}
  Timer {interval:700;repeat:true;running:entry.wifiPageOpen&&entry.wifiScanning&&entry.screenOn;onTriggered:entry.pollWifiScan()}
  Timer {interval:700;repeat:true;running:entry.wifiPageOpen&&entry.wifiConnectBusy&&entry.wifiConnectWaiting&&entry.screenOn;onTriggered:entry.pollWifiConnect()}
- Timer {id:lyricTicker;interval:250;repeat:true;running:entry.playerOpen&&entry.lmsMode==="play"&&entry.lmsDuration>0&&!entry.seekDragging&&entry.screenOn;onTriggered:{if(entry.lmsTime<entry.lmsDuration)entry.lmsTime=Math.min(entry.lmsDuration,entry.lmsTime+0.25);entry.updateLyricsIndex();}}
+ Timer {interval:250;repeat:true;running:entry.playerOpen&&entry.lmsMode==="play"&&entry.lmsDuration>0&&!entry.seekDragging&&entry.screenOn;onTriggered:{if(entry.lmsTime<entry.lmsDuration)entry.lmsTime=Math.min(entry.lmsDuration,entry.lmsTime+0.25);entry.updateLyricsIndex();}}
  Timer {id:volumeSendTimer;interval:120;repeat:false;onTriggered:entry.sendVolume()}
  Timer {id:ztRefreshDelay;interval:2500;repeat:false;onTriggered:entry.ztRefresh()}
  Timer {id:playerOpenTimer;interval:300;repeat:false;onTriggered:{if(entry.pendingPlayer){entry.pendingPlayer=false;entry.libraryOpen=false;entry.playerOpen=true;entry.queueOpen=false;if(!entry.albumOpen)entry.allOpen=false;entry.pollUiStatus();}}}
@@ -929,7 +929,7 @@ Rectangle {
   Text {anchors.centerIn:parent;text:"LMS";color:"#83dfc6";font.pixelSize:20;font.bold:true;font.letterSpacing:1}
  }
  Text {x:84;width:Math.max(0,entry.width-96);anchors.verticalCenter:parent.verticalCenter;text:"LMS";color:"#eeeeee";font.pixelSize:24;elide:Text.ElideRight}
- Item {id:ztHome;parent:entry.scrollingPager?entry.scrollingPager.contentItem:null;width:entry.width;height:entry.height;x:entry.x+entry.width;y:entry.y;z:99
+ Item {parent:entry.scrollingPager?entry.scrollingPager.contentItem:null;width:entry.width;height:entry.height;x:entry.x+entry.width;y:entry.y;z:99
   visible:entry.visible&&entry.libraryPager&&entry.librarySlot>=0&&entry.libraryPager.columnCount>1&&(entry.librarySlot%entry.libraryPager.columnCount)+1<entry.libraryPager.columnCount&&Math.floor((entry.librarySlot+1)/entry.libraryPager.iconCountPerPage)===Math.floor(entry.librarySlot/entry.libraryPager.iconCountPerPage)
   Rectangle {x:12;y:(parent.height-64)/2;width:64;height:64;radius:32;color:"#000000";border.width:2;antialiasing:true
    border.color:(entry.ztRunning||entry.ztBusy)?"#83dfc6":"#8b96a3"
@@ -967,7 +967,7 @@ Rectangle {
  }
  Component {id:pageComponent
   Rectangle {
-   id:lmsPage;objectName:"SonyLmsPage";anchors.fill:parent;z:100000;color:"#101418"
+   objectName:"SonyLmsPage";anchors.fill:parent;z:100000;color:"#101418"
    MouseArea {anchors.fill:parent}
    Rectangle {x:0;y:0;width:parent.width;height:100;color:"#14191e"
     Text {x:24;y:27;text:"LMS";color:"#83dfc6";font.pixelSize:30;font.bold:true}
@@ -1027,7 +1027,7 @@ Rectangle {
    Text {x:24;y:parent.height-54;width:parent.width-48;text:"LMS · SLIMPROTO";color:"#83dfc6";font.pixelSize:15;font.letterSpacing:2;horizontalAlignment:Text.AlignRight}
 
    // ---- Sony native effects page (single scroll, LMS-only profile) ----
-   Rectangle {id:fxPage;objectName:"LmsEffectsPage";anchors.fill:parent;visible:entry.fxPageOpen;z:20;color:"#101418"
+   Rectangle {objectName:"LmsEffectsPage";anchors.fill:parent;visible:entry.fxPageOpen;z:20;color:"#101418"
     MouseArea {anchors.fill:parent}
     Rectangle {x:0;y:0;width:parent.width;height:100;color:"#14191e"
      Text {x:24;y:27;text:"音效";color:"#83dfc6";font.pixelSize:30;font.bold:true}
@@ -1037,7 +1037,7 @@ Rectangle {
       MouseArea {id:fxBackHit;anchors.fill:parent;onClicked:entry.fxPageOpen=false}
      }
     }
-    Flickable {id:fxScroll;objectName:"LmsEffectsScroll";x:24;y:116;width:432;height:parent.height-116;contentWidth:432;contentHeight:fxColumn.height+20;clip:true;boundsBehavior:Flickable.StopAtBounds;flickDeceleration:2000
+    Flickable {objectName:"LmsEffectsScroll";x:24;y:116;width:432;height:parent.height-116;contentWidth:432;contentHeight:fxColumn.height+20;clip:true;boundsBehavior:Flickable.StopAtBounds;flickDeceleration:2000
      Column {id:fxColumn;width:432;spacing:8
       Text {width:432;height:18;font.pixelSize:14;color:"#83dfc6";text:"Walkman DSEE"}
       Rectangle {width:432;height:128;radius:16;color:"#171b20";border.width:1;border.color:"#28313a"
@@ -1120,7 +1120,7 @@ Rectangle {
    }
 
    // ---- WiFi selector (same zxdav backend as File Sharing) ----
-   Rectangle {id:wifiPage;objectName:"LmsWifiPage";anchors.fill:parent;z:30;visible:entry.wifiPageOpen;color:"#101418"
+   Rectangle {objectName:"LmsWifiPage";anchors.fill:parent;z:30;visible:entry.wifiPageOpen;color:"#101418"
     MouseArea {anchors.fill:parent}
     Rectangle {x:0;y:0;width:parent.width;height:100;color:"#14191e"
      Text {x:24;y:27;text:"选择 WiFi";color:"#83dfc6";font.pixelSize:30;font.bold:true}
@@ -1147,7 +1147,7 @@ Rectangle {
      }
     }
     Text {x:24;y:320;width:parent.width-48;horizontalAlignment:Text.AlignHCenter;visible:entry.wifiNetworks.length===0&&!entry.wifiScanning&&!entry.wifiPasswordMode;text:"点“重新扫描”查找 WiFi";color:"#a3acb8";font.pixelSize:20}
-    Rectangle {id:wifiPasswordPage;objectName:"LmsWifiPwPage";anchors.fill:parent;visible:entry.wifiPasswordMode;color:"#101418";z:5
+    Rectangle {objectName:"LmsWifiPwPage";anchors.fill:parent;visible:entry.wifiPasswordMode;color:"#101418";z:5
      MouseArea {anchors.fill:parent}
      Rectangle {x:0;y:0;width:parent.width;height:100;color:"#14191e"
       Text {x:24;y:27;text:"连接 WiFi";color:"#83dfc6";font.pixelSize:30;font.bold:true}
@@ -1201,7 +1201,7 @@ Rectangle {
     }
    }
    // ---- LMS music library / player UI ----
-   Rectangle {id:libraryPage;objectName:"LmsLibraryPage";anchors.fill:parent;visible:entry.libraryOpen;z:400000;color:"#101418"
+   Rectangle {objectName:"LmsLibraryPage";anchors.fill:parent;visible:entry.libraryOpen;z:400000;color:"#101418"
     MouseArea {anchors.fill:parent}
     Rectangle {x:0;y:0;width:parent.width;height:100;color:"#14191e"
      Text {x:24;y:27;text:"音乐";color:"#83dfc6";font.pixelSize:30;font.bold:true}
@@ -1215,10 +1215,10 @@ Rectangle {
       MouseArea {id:libBackHit;anchors.fill:parent;onClicked:entry.closeLibrary()}
      }
     }
-    Flickable {id:libScroll;objectName:"LmsLibraryScroll";x:24;y:100;width:432;height:parent.height-176;contentWidth:432;contentHeight:libColumn.height+16;clip:true;boundsBehavior:Flickable.StopAtBounds;flickDeceleration:2000
+    Flickable {objectName:"LmsLibraryScroll";x:24;y:100;width:432;height:parent.height-176;contentWidth:432;contentHeight:libColumn.height+16;clip:true;boundsBehavior:Flickable.StopAtBounds;flickDeceleration:2000
      Column {id:libColumn;width:432;spacing:10
       Text {width:432;height:24;font.pixelSize:19;font.bold:true;color:"#eaeef3";text:"随机专辑"}
-      Flickable {id:randomRowFlick;width:432;height:164;contentWidth:randomRow.width;contentHeight:164;clip:true;boundsBehavior:Flickable.StopAtBounds
+      Flickable {width:432;height:164;contentWidth:randomRow.width;contentHeight:164;clip:true;boundsBehavior:Flickable.StopAtBounds
        Row {id:randomRow;spacing:10
         Repeater {model:entry.randomAlbums
          Item {width:136;height:164
@@ -1248,7 +1248,7 @@ Rectangle {
         MouseArea {anchors.fill:parent;onClicked:entry.openAll("recent")}
        }
       }
-      Flickable {id:recentRowFlick;width:432;height:164;contentWidth:recentRow.width;contentHeight:164;clip:true;boundsBehavior:Flickable.StopAtBounds
+      Flickable {width:432;height:164;contentWidth:recentRow.width;contentHeight:164;clip:true;boundsBehavior:Flickable.StopAtBounds
        Row {id:recentRow;spacing:10
         Repeater {model:entry.recentAlbums
          Item {width:136;height:164
@@ -1301,7 +1301,7 @@ Rectangle {
         MouseArea {anchors.fill:parent;onClicked:entry.openAll("albums")}
        }
       }
-      Flickable {id:albumRowFlick;width:432;height:164;contentWidth:albumRow.width;contentHeight:164;clip:true;boundsBehavior:Flickable.StopAtBounds
+      Flickable {width:432;height:164;contentWidth:albumRow.width;contentHeight:164;clip:true;boundsBehavior:Flickable.StopAtBounds
        Row {id:albumRow;spacing:10
         Repeater {model:entry.libraryAlbums
          Item {width:136;height:164
@@ -1357,7 +1357,7 @@ Rectangle {
       MouseArea {id:allBackHit;anchors.fill:parent;onClicked:entry.closeAll()}
      }
     }
-    GridView {id:allGrid;objectName:"LmsAllGrid";visible:entry.allMode!=="playlists";x:24;y:102;width:432;height:parent.height-102-58;clip:true;cellWidth:144;cellHeight:160;model:entry.allAlbums
+    GridView {objectName:"LmsAllGrid";visible:entry.allMode!=="playlists";x:24;y:102;width:432;height:parent.height-102-58;clip:true;cellWidth:144;cellHeight:160;model:entry.allAlbums
      delegate: Item {width:140;height:160
       Rectangle {x:7;y:0;width:126;height:126;radius:10;color:"#171b20"
        Text {anchors.centerIn:parent;text:"♪";color:"#3a4652";font.pixelSize:50}
@@ -1372,7 +1372,7 @@ Rectangle {
       MouseArea {anchors.fill:parent;onClicked:entry.openAlbum(modelData.id,modelData.album,modelData.artist,modelData.artwork_track_id||modelData.id)}
      }
     }
-    ListView {id:allList;objectName:"LmsAllPlaylistList";visible:entry.allMode==="playlists";x:24;y:116;width:432;height:parent.height-116-64;clip:true;spacing:6;model:entry.allPlaylists
+    ListView {objectName:"LmsAllPlaylistList";visible:entry.allMode==="playlists";x:24;y:116;width:432;height:parent.height-116-64;clip:true;spacing:6;model:entry.allPlaylists
      delegate: Rectangle {width:432;height:82;radius:12;color:allPlayHit.pressed?"#1e242b":"#171b20";border.width:1;border.color:"#28313a"
       property string artId:""
       Component.onCompleted: if(!modelData.artwork_track_id) entry.fetchPlaylistFirstArt(modelData.id,function(id){artId=id;})
@@ -1430,7 +1430,7 @@ Rectangle {
     }
     Rectangle {objectName:"LmsSearchField";x:24;y:112;width:432;height:56;radius:28;color:"#171b20";border.width:1;border.color:"#28313a"
      Text {x:20;anchors.verticalCenter:parent.verticalCenter;width:parent.width-40;text:entry.searchQuery.length>0?entry.searchQuery:"搜索专辑 / 艺术家 / 单曲";color:entry.searchQuery.length>0?"#eaeef3":"#68737f";font.pixelSize:20;elide:Text.ElideRight}
-     MouseArea {id:searchFieldHit;anchors.fill:parent;onClicked:entry.openSearchInput()}
+     MouseArea {anchors.fill:parent;onClicked:entry.openSearchInput()}
     }
     Row {x:24;y:180;width:432;height:38;spacing:12
      Rectangle {width:136;height:38;radius:19;color:entry.searchMode==="albums"?"#83dfc6":"#222b34"
@@ -1447,7 +1447,7 @@ Rectangle {
      }
     }
     Text {x:24;y:226;width:432;height:22;text:entry.searchLoading?"搜索中…":(entry.searchQuery.length===0?"输入关键词后点搜索":(entry.searchTotal>0?("找到 "+entry.searchTotal+" 条"):"没有找到结果"));color:"#a3acb8";font.pixelSize:15;elide:Text.ElideRight}
-    ListView {id:searchList;objectName:"LmsSearchList";x:24;y:254;width:432;height:parent.height-254-64;clip:true;spacing:6;model:entry.searchResults
+    ListView {objectName:"LmsSearchList";x:24;y:254;width:432;height:parent.height-254-64;clip:true;spacing:6;model:entry.searchResults
      delegate: Rectangle {width:432;height:86;radius:12;color:searchRowHit.pressed?"#1e242b":"#171b20";border.width:1;border.color:"#28313a"
       Rectangle {visible:entry.searchMode==="artists";x:8;y:9;width:68;height:68;radius:34;color:"#222b34"
        Text {anchors.centerIn:parent;text:modelData.artist?modelData.artist.substring(0,1):"艺";color:"#83dfc6";font.pixelSize:28;font.bold:true}
@@ -1491,7 +1491,7 @@ Rectangle {
     }
 
     // ---- Search text/keyboard overlay ----
-    Rectangle {id:searchInputPage;objectName:"LmsSearchInputPage";anchors.fill:parent;visible:entry.searchInputOpen;z:900000;color:"#101418"
+    Rectangle {objectName:"LmsSearchInputPage";anchors.fill:parent;visible:entry.searchInputOpen;z:900000;color:"#101418"
      MouseArea {anchors.fill:parent}
      Rectangle {x:0;y:0;width:parent.width;height:100;color:"#14191e"
       Text {x:24;y:27;text:"搜索输入";color:"#83dfc6";font.pixelSize:30;font.bold:true}
@@ -1561,13 +1561,13 @@ Rectangle {
       }
       Rectangle {width:80;height:58;radius:8;color:"#83dfc6"
        Text {anchors.centerIn:parent;text:"搜索";color:"#10251d";font.pixelSize:20;font.bold:true}
-       MouseArea {id:searchGoHit;anchors.fill:parent;onClicked:entry.searchKeySubmit()}
+       MouseArea {anchors.fill:parent;onClicked:entry.searchKeySubmit()}
       }
      }
     }
    }
 
-   Rectangle {id:artistPage;objectName:"LmsArtistPage";anchors.fill:parent;visible:entry.artistOpen;z:470000;color:"#101418"
+   Rectangle {objectName:"LmsArtistPage";anchors.fill:parent;visible:entry.artistOpen;z:470000;color:"#101418"
     MouseArea {anchors.fill:parent}
     Rectangle {x:0;y:0;width:parent.width;height:100;color:"#14191e"
      Text {x:24;y:27;text:"艺术家";color:"#83dfc6";font.pixelSize:30;font.bold:true}
@@ -1577,7 +1577,7 @@ Rectangle {
       MouseArea {id:artistBackHit;anchors.fill:parent;onClicked:entry.closeArtist()}
      }
     }
-    Flickable {id:artistScroll;objectName:"LmsArtistScroll";x:24;y:100;width:432;height:parent.height-100;contentWidth:432;contentHeight:artistColumn.height+16;clip:true;boundsBehavior:Flickable.StopAtBounds
+    Flickable {objectName:"LmsArtistScroll";x:24;y:100;width:432;height:parent.height-100;contentWidth:432;contentHeight:artistColumn.height+16;clip:true;boundsBehavior:Flickable.StopAtBounds
      Column {id:artistColumn;width:432;spacing:8
       Text {x:0;y:0;width:432;height:44;text:entry.artistName||"艺术家";color:"#eaeef3";font.pixelSize:30;font.bold:true;elide:Text.ElideRight}
       Text {width:432;height:22;text:"LMS · "+(entry.artistAlbums.length)+" 张专辑 · "+(entry.artistTracks.length)+" 首单曲";color:"#a3acb8";font.pixelSize:16}
@@ -1622,7 +1622,7 @@ Rectangle {
     }
    }
 
-   Rectangle {id:albumPage;objectName:"LmsAlbumPage";anchors.fill:parent;visible:entry.albumOpen;z:480000;color:"#101418"
+   Rectangle {objectName:"LmsAlbumPage";anchors.fill:parent;visible:entry.albumOpen;z:480000;color:"#101418"
     MouseArea {anchors.fill:parent}
     Rectangle {x:0;y:0;width:parent.width;height:100;color:"#14191e"
      Text {x:24;y:27;text:"专辑";color:"#83dfc6";font.pixelSize:30;font.bold:true}
@@ -1647,7 +1647,7 @@ Rectangle {
      MouseArea {id:playAllHit;anchors.fill:parent;onClicked:entry.playAlbumId(entry.albumId)}
     }
     Text {x:24;y:256;text:"曲目";color:"#83dfc6";font.pixelSize:18;font.letterSpacing:1}
-    ListView {id:albumTrackList;objectName:"LmsAlbumTracks";x:24;y:284;width:432;height:parent.height-284;clip:true;spacing:4;model:entry.albumTracks
+    ListView {objectName:"LmsAlbumTracks";x:24;y:284;width:432;height:parent.height-284;clip:true;spacing:4;model:entry.albumTracks
      delegate: Rectangle {width:432;height:80;radius:12;color:albumTrackHit.pressed?"#1e242b":"#171b20";border.width:1;border.color:"#28313a"
       Rectangle {x:8;y:8;width:64;height:64;radius:8;color:"#222b34"
        Text {anchors.centerIn:parent;text:"♪";color:"#3a4652";font.pixelSize:30}
@@ -1667,7 +1667,7 @@ Rectangle {
     Text {x:24;y:300;width:432;horizontalAlignment:Text.AlignHCenter;visible:!entry.albumLoading&&entry.albumTracks.length===0;text:"没有曲目";color:"#a3acb8";font.pixelSize:20}
    }
 
-   Rectangle {id:playerPage;objectName:"LmsPlayerPage";anchors.fill:parent;visible:entry.playerOpen;z:600000;color:"#101418"
+   Rectangle {objectName:"LmsPlayerPage";anchors.fill:parent;visible:entry.playerOpen;z:600000;color:"#101418"
     MouseArea {anchors.fill:parent}
     Rectangle {x:0;y:0;width:parent.width;height:100;color:"#14191e"
      Text {x:24;y:27;text:"正在播放";color:"#83dfc6";font.pixelSize:30;font.bold:true}
@@ -1686,7 +1686,7 @@ Rectangle {
      onLoaded:if(item){item.artworkId=coverId}
      onCoverIdChanged:if(item)item.artworkId=coverId
     }
-    Rectangle {id:coverLyricsPanel;objectName:"LmsCoverLyricsPanel";x:40;y:104;width:400;height:400;radius:18;color:"#b30b0f14";visible:entry.lyricsOnCover;z:10;clip:true
+    Rectangle {objectName:"LmsCoverLyricsPanel";x:40;y:104;width:400;height:400;radius:18;color:"#b30b0f14";visible:entry.lyricsOnCover;z:10;clip:true
      ListView {id:coverLyricsList;objectName:"LmsCoverLyrics";x:24;y:16;width:352;height:368;clip:true;model:entry.lyricsLines;visible:entry.lyricsOnCover&&entry.lyricsState==="ok"&&entry.lyricsLines.length>0;currentIndex:entry.lyricsIndex>=0?entry.lyricsIndex:0;spacing:4;interactive:false;boundsBehavior:ListView.StopAtBounds
       onCurrentIndexChanged:{if(entry.lyricsSynced&&entry.lyricsIndex>=0)positionViewAtIndex(entry.lyricsIndex,ListView.Center);}
       onVisibleChanged:{if(visible&&entry.lyricsSynced&&entry.lyricsIndex>=0)positionViewAtIndex(entry.lyricsIndex,ListView.Center);}
@@ -1744,7 +1744,7 @@ Rectangle {
     MouseArea {x:84;y:762;width:286;height:14;z:1000000;enabled:entry.lmsVolumeReachable;onPressed:{entry.volumeDragging=true;entry.setVolumeFromX(mouse.x,286);}onPositionChanged:{if(pressed)entry.setVolumeFromX(mouse.x,286);}onReleased:entry.volumeRelease()}
    }
 
-   Rectangle {id:queuePage;objectName:"LmsQueuePage";anchors.fill:parent;visible:entry.queueOpen;z:500000;color:"#101418"
+   Rectangle {objectName:"LmsQueuePage";anchors.fill:parent;visible:entry.queueOpen;z:500000;color:"#101418"
     MouseArea {anchors.fill:parent}
     Rectangle {x:0;y:0;width:parent.width;height:100;color:"#14191e"
      Text {x:24;y:27;text:"播放队列";color:"#83dfc6";font.pixelSize:30;font.bold:true}
@@ -1771,7 +1771,7 @@ Rectangle {
     Text {x:24;y:200;width:432;horizontalAlignment:Text.AlignHCenter;visible:entry.lmsQueue.length===0;text:"队列为空";color:"#a3acb8";font.pixelSize:20}
    }
 
-   Rectangle {id:pageJumpOverlay;objectName:"LmsPageJumpOverlay";anchors.fill:parent;visible:entry.pageJumpOpen;z:1000000;color:"#101418"
+   Rectangle {objectName:"LmsPageJumpOverlay";anchors.fill:parent;visible:entry.pageJumpOpen;z:1000000;color:"#101418"
     MouseArea {anchors.fill:parent}
     Rectangle {x:0;y:0;width:parent.width;height:100;color:"#14191e"
      Text {x:24;y:27;text:"跳转页面";color:"#83dfc6";font.pixelSize:30;font.bold:true}
@@ -1793,7 +1793,7 @@ Rectangle {
     }
     Rectangle {x:24;y:604;width:432;height:64;radius:20;color:entry.pageJumpValue.length>0?"#83dfc6":"#3a4652"
      Text {anchors.centerIn:parent;text:"跳转";color:entry.pageJumpValue.length>0?"#10251d":"#7c8792";font.pixelSize:22;font.bold:true}
-     MouseArea {id:pageJumpGoHit;anchors.fill:parent;enabled:entry.pageJumpValue.length>0;onClicked:entry.pageJumpConfirm()}
+     MouseArea {anchors.fill:parent;enabled:entry.pageJumpValue.length>0;onClicked:entry.pageJumpConfirm()}
     }
    }
 

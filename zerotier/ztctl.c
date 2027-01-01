@@ -13,7 +13,6 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
-#include <time.h>
 #include <unistd.h>
 
 #define BASE "/system/vendor/rockbox-zx300/zerotier"
@@ -228,21 +227,14 @@ static void send_all(int fd, const char *p, size_t n)
 
 static void reply(int fd, int code, const char *body)
 {
-    char hdr[256], *out;
+    char hdr[256];
+    size_t blen = strlen(body);
     int n = snprintf(hdr, sizeof hdr,
                      "HTTP/1.0 %d %s\r\nContent-Type: text/plain; charset=utf-8\r\n"
                      "Content-Length: %zu\r\nConnection: close\r\n\r\n",
-                     code, code == 200 ? "OK" : "Error", strlen(body));
+                     code, code == 200 ? "OK" : "Error", blen);
     send_all(fd, hdr, (size_t)n);
-    size_t blen = strlen(body);
-    out = malloc(blen + 1);
-    if (out) {
-        memcpy(out, body, blen + 1);
-        send_all(fd, out, blen);
-        free(out);
-    } else {
-        send_all(fd, body, blen);
-    }
+    send_all(fd, body, blen);
 }
 
 static void handle_client(int cfd)

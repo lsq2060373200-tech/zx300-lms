@@ -27,7 +27,7 @@
 | `allowDefault` | `0` |
 | 默认路由 | `wlan0` |
 | 控制服务 | `127.0.0.1:18090`，仅本机 |
-| 当前 helper | 37,372 B，SHA-256 `ecec0d968c6339c6a081c0fa7f9c3e07d1175b665ad25d2b856957b19cdac1c2` |
+| 当前 helper | 37,140 B，SHA-256 `fee5b6d9bfc8ebdbe4dfcf66cf0bee546699f5990ff92f882ed6b457f7218815` |
 
 自定义 `planet` 是用户提供的文件，放在 `/data/zerotier-one/planet`；节点身份从原测试数据保留，所以节点 ID 不变。**替换身份会改变节点 ID，需要重新授权。**
 
