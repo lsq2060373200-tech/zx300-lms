@@ -133,3 +133,4 @@ LMS 入口 QML `qml/SonyLmsEntry.qml` 需注入到 `sony-cloud-body.js`；`sony-
 
 - 原因：播放列表首屏封面依赖 Repeater/ListView delegate 的 `Component.onCompleted` 一次性请求；曲库首屏同时启动多个专辑/播放列表 RPC 时可能超时，失败后没有重试，delegate 被复用时也不会重绑，因此往往要进入“全部”重新创建 delegate 才显示。
 - 修复：首曲封面改为按 playlist ID 缓存的串行队列，逐条请求 `playlisttracks` 取首曲艺术图；失败最多重试 3 次（2 秒间隔）。首屏与“全部播放列表”共用缓存；delegate 只绑定封面 ID，不再发一次性请求。
+- 验证：用户确认首屏“播放列表”区域已直接显示封面，无需进入“全部”。

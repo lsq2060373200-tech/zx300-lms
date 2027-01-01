@@ -99,6 +99,7 @@ scripts/build.sh                 构建脚本（adapter + bridge + bridge-ctl）
 
 - 原因：播放列表首屏封面依赖 Repeater/ListView delegate 的 `Component.onCompleted` 一次性请求；曲库首屏同时启动多个专辑/播放列表 RPC 时可能超时，失败后没有重试，delegate 被复用时也不会重绑，因此往往要进入“全部”重新创建 delegate 才显示。
 - 修复：首曲封面改为按 playlist ID 缓存的串行队列，逐条请求 `playlisttracks` 取首曲艺术图；失败最多重试 3 次（2 秒间隔）。首屏与“全部播放列表”共用缓存；delegate 只绑定封面 ID，不再发一次性请求。
+- 验证：用户确认首屏“播放列表”区域已能直接显示封面，无需进入“全部”。
 
 ## ZeroTier（手动，仅 LMS）
 
@@ -215,6 +216,7 @@ adb reboot
 
 - 2027-01-01：退出释放实测：LMS 播放 FLAC（PCM RUNNING）时点右上返回，LMS mode→stop，lms-player 回到 connected，PCM 全部 closed；随后点击网易云正常打开。当时 QML body 624,421 B，SHA-256 `18da8ca80aad0a4394853e10141121f02ae772b638b14f0bc047e2877262b019`。
 - 2027-01-01：ZeroTier（仅 LMS）实测：重启后 helper 在、daemon 关闭；主页点击启动 → 网络 `d2f9778bf02036c8` 获得 `10.211.13.22/24`，自定义 planet 根在线；仅 `wlan0` 默认路由，无 0.0.0.0/0；点击关闭后 daemon 退出；启动中与启用图标均为 `#83dfc6`。未改动 WebDAV/文件共享。
+- 2027-01-02：播放列表封面修复（首屏一次性请求改为串行队列、缓存、重试）；用户确认不进入“全部”时首屏封面正常。
 - 2027-01-02：修复 LMS 息屏后无法唤醒：增加 `zx300_lms_playback` 播放唤醒锁（30 秒 TTL、10 秒续期），暂停/停止释放。验证播放时持锁、暂停释放、恢复重持，用户确认播放中息屏 30 秒以上可正常唤醒。
 - 2027-01-01：原生采样率/带宽优化实测：HELO `MaxSampleRate=384000`；带宽优化页 44.1k 与关闭（384k）切换均触发 lms-player 重连并重新 HELO。352.8k DXD 和 DSD256 均原生播放（`format=flac`/`format=dsf`）；DSD256 曲目 28933 的 DSF 头采样率为 11289600。曲库无 384k PCM 样本。
 - 2027-01-01：清理审计：QML 180 个 property、129 个 function 全部有引用；移除 28 个未引用 id；清理 `ztctl` 未用头文件与 HTTP 响应的多余拷贝。回归确认主页图标启停、LMS 页面打开和返回正常；当时 body 627,146 B，helper 37,140 B。
