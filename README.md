@@ -84,7 +84,7 @@ scripts/build.sh                 构建脚本（adapter + bridge + bridge-ctl）
 ## 采样率上限与原生 DSD（2027-01-01）
 
 - `lms-player` 的 HELO 默认上报 `MaxSampleRate=384000`，编码仍为 `dsf,dff,wav,alc,flc,mp3`；**不做 DSD 转 PCM，也不做 FLAC/WAV/PCM 格式选择**。DSD 继续原生输出。
-- LMS 页面“设置”区新增“带宽优化”入口。页面可选上限：`44.1 / 48 / 88.2 / 96 / 176.4 / 192 kHz`；“关闭”表示原生 384kHz。开启后由 LMS 服务端对高于上限的 PCM 重采样；DSD 不受该上限限制。
+- LMS 页面“设置”区新增“带宽优化”独立一行。页面可选上限：`44.1 / 48 / 88.2 / 96 / 176.4 / 192 kHz`；“关闭”表示原生 384kHz。开启后由 LMS 服务端对高于上限的 PCM 重采样；DSD 不受该上限限制。
 - 上限由 `lms-player` 的 HELO 控制。新增本机控制口 `127.0.0.1:18091`：`GET /max-rate` 查询，`GET /max-rate?value=<rate>` 设置；修改后立即重连 LMS 并重新发送 HELO，当前播放可能中断。
 - 设置保存在 `/data/rockbox-zx300/lms-max-rate`；删除文件或设为 `384000` 即恢复原生上限。
 - 实测：352.8kHz DXD FLAC（track 27231，LMS `samplerate=352800`、`samplesize=24`）走原生 `format=flac` TAKEOVER；DSD256（track 28933，DSF 头采样率 `11289600`）走原生 `format=dsf` TAKEOVER。当前曲库没有 384kHz PCM 样本，因此 384kHz 上限通过 HELO 与 352.8kHz 曲目间接验证。
@@ -101,7 +101,7 @@ scripts/build.sh                 构建脚本（adapter + bridge + bridge-ctl）
 
 ## 与 ZX300 Remix 的关系
 
-**ZX300 Remix 主仓库自 2026-12-31 的 `31ea769` 起已移除 LMS 代码和入口**（`lms-player`、`SonyLmsEntry.qml`、`docs/LMS_PLAYER.md`、`sony-cloud-entry.sh` 启动块、QML 构建注入、bridge 的 `format=<ext>` 支持）。本仓库是 LMS 代码的独立归属。当前设备仍保留 LMS 安装，且 `sony-cloud-body.js` 已更新为 Remix `b77fae4` 宿主 + 本仓库当前 QML 的构建结果（632,489 字节，SHA-256 `48ddf166416c01907edffb5b3a4a46a5e9adab49588a108833e25bd6527f53fd`），其中包含本仓库最新设置页/音效/WiFi/曲库代码及主页 ZeroTier 手动图标。
+**ZX300 Remix 主仓库自 2026-12-31 的 `31ea769` 起已移除 LMS 代码和入口**（`lms-player`、`SonyLmsEntry.qml`、`docs/LMS_PLAYER.md`、`sony-cloud-entry.sh` 启动块、QML 构建注入、bridge 的 `format=<ext>` 支持）。本仓库是 LMS 代码的独立归属。当前设备仍保留 LMS 安装，且 `sony-cloud-body.js` 已更新为 Remix `b77fae4` 宿主 + 本仓库当前 QML 的构建结果（632,594 字节，SHA-256 `0a2bd3de82d4e89f2aecb32eae59a3759c1e445d9a7b8e1c39f4c5b1ceba590f`），其中包含本仓库最新设置页/音效/WiFi/曲库代码及主页 ZeroTier 手动图标。
 
 本仓库不重新实现 Remix 基础，设备上仍需要有：
 
@@ -139,7 +139,7 @@ sh scripts/build.sh
 
 - `lms-player`：271,396 字节，SHA-256 `ea14a692cce9d8046c48b611a6605e0a389eac68a7098d0d18f8c42333f65b44`
 - `libzx300_player_bridge.so`：821,848 字节，SHA-256 `13e1b7446e6e8a8d0e46e71effabf87a31d42bbee59c34a26d63c8d31b22f0ed`
-- `sony-cloud-body.js`：632,489 字节，SHA-256 `48ddf166416c01907edffb5b3a4a46a5e9adab49588a108833e25bd6527f53fd`（不在本仓库；由 Remix `b77fae4` 宿主 + 本仓库 QML 构建）
+- `sony-cloud-body.js`：632,594 字节，SHA-256 `0a2bd3de82d4e89f2aecb32eae59a3759c1e445d9a7b8e1c39f4c5b1ceba590f`（不在本仓库；由 Remix `b77fae4` 宿主 + 本仓库 QML 构建）
 - `ztctl`：37,140 字节，SHA-256 `fee5b6d9bfc8ebdbe4dfcf66cf0bee546699f5990ff92f882ed6b457f7218815`（安装到 `/system/vendor/rockbox-zx300/zerotier/ztctl`）
 
 ## 安装

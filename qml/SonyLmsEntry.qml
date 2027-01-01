@@ -933,7 +933,7 @@ Rectangle {
  function openPage(){
   if(entry.pageOpen||!entry.rootItem)return;
   entry.resetWifiPanel();entry.fxPageOpen=false;entry.bandwidthPageOpen=false;
-  entry.pageOpen=true;entry.requestEpoch++;entry.key="";entry.wifiText="正在连接 WiFi…";
+  entry.pageOpen=true;entry.requestEpoch++;entry.key="";entry.wifiText="正在连接 WiFi…";entry.bandwidthLoad();
   entry.wifiUp=false;entry.wifiWanted=false;entry.wifiPending=false;
   entry.statusState="waiting";entry.statusDetail="";entry.statusServer="";
   entry.fxReachable=false;entry.fxProbed=false;entry.fxEnabled=false;entry.fxDirect=false;entry.fxDn=false;entry.fxEq=false;entry.fxDc=false;entry.fxVinyl=false;
@@ -1044,10 +1044,6 @@ Rectangle {
     Text {x:parent.width-64;y:14;width:50;horizontalAlignment:Text.AlignRight;text:entry.lmsVolumeReachable?Math.round(entry.lmsVolume):"--";color:entry.lmsVolumeReachable?"#83dfc6":"#a3acb8";font.pixelSize:16}
    }
    Text {x:24;y:410;text:"设置";color:"#83dfc6";font.pixelSize:16;font.letterSpacing:1}
- Rectangle {objectName:"LmsBandwidthButton";x:parent.width-146;y:400;width:122;height:34;radius:17;color:bwHit.pressed?"#34424f":"#222b34"
-  Text {anchors.centerIn:parent;text:entry.bandwidthRate<384000?"带宽 "+entry.bandwidthLabel(entry.bandwidthRate):"带宽优化";color:entry.bandwidthRate<384000?"#83dfc6":"#eaeef3";font.pixelSize:14;elide:Text.ElideRight}
-  MouseArea {id:bwHit;anchors.fill:parent;onClicked:entry.openBandwidthPage()}
- }
    Rectangle {objectName:"LmsFxRow";x:24;y:436;width:parent.width-48;height:86;radius:16;color:fxRowHit.pressed?"#1e242b":"#171b20";border.width:1;border.color:"#28313a"
     Text {x:18;y:10;text:"音效";color:"#eaeef3";font.pixelSize:24;font.bold:true}
     Text {x:18;y:42;width:parent.width-130;text:entry.fxSummary();color:entry.fxReachable?"#83dfc6":"#a3acb8";font.pixelSize:15;elide:Text.ElideRight}
@@ -1068,11 +1064,16 @@ Rectangle {
      MouseArea {id:wifiHit;anchors.fill:parent;enabled:!entry.wifiPending&&entry.key!==""&&entry.pageOpen;onClicked:entry.toggleWifi()}
     }
    }
-   Text {x:24;y:606;width:parent.width-48;color:"#a3acb8";font.pixelSize:15;lineHeight:1.35;wrapMode:Text.Wrap
-    text:"无头模式仍可用手机 xTune / LMS Web 控播；点上方“音乐”进入本机曲库。\n进入本页会按需连接已保存 WiFi；离开时断开。\n开机不会自动连接 WiFi。"
+   Rectangle {objectName:"LmsBandwidthRow";x:24;y:604;width:parent.width-48;height:70;radius:16;color:bwRowHit.pressed?"#1e242b":"#171b20";border.width:1;border.color:"#28313a"
+    Text {x:18;y:8;text:"带宽优化";color:"#eaeef3";font.pixelSize:23;font.bold:true}
+    Text {x:18;y:38;width:parent.width-130;text:entry.bandwidthRate<384000?"采样率上限 "+entry.bandwidthLabel(entry.bandwidthRate):"关闭（原生 384 kHz）";color:entry.bandwidthRate<384000?"#83dfc6":"#a3acb8";font.pixelSize:14;elide:Text.ElideRight}
+    Rectangle {x:parent.width-104;y:17;width:86;height:36;radius:18;color:"#222b34"
+     Text {anchors.centerIn:parent;text:"打开";color:"#eaeef3";font.pixelSize:16}
+    }
+    MouseArea {id:bwRowHit;anchors.fill:parent;onClicked:entry.openBandwidthPage()}
    }
-   Text {x:24;y:678;width:parent.width-48;color:"#83dfc6";font.pixelSize:15;lineHeight:1.35;wrapMode:Text.Wrap
-    text:"音效与主系统、网易云分别保存；WiFi 由本页独立选择。"
+   Text {x:24;y:686;width:parent.width-48;color:"#a3acb8";font.pixelSize:14;lineHeight:1.3;wrapMode:Text.Wrap
+    text:"进入本页按需连接 WiFi，离开断开；开机不自动联网。\n带宽优化只限制采样率，不转换 DSD/格式。"
    }
    Text {x:24;y:parent.height-54;width:parent.width-48;text:"LMS · SLIMPROTO";color:"#83dfc6";font.pixelSize:15;font.letterSpacing:2;horizontalAlignment:Text.AlignRight}
 
