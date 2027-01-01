@@ -77,7 +77,7 @@ LMS 入口 QML `qml/SonyLmsEntry.qml` 需注入到 `sony-cloud-body.js`；`sony-
 
 - `/system/vendor/rockbox-zx300/network/lms-player`（272,392 字节，SHA-256 `c26ee5c6c4ea46262a1d79a85c1abd29c414f2fe32c07aee0bfa1d373986d26c`）
 - `/system/vendor/rockbox-zx300/libzx300_player_bridge.so`（821,848 字节，SHA-256 `13e1b7446e6e8a8d0e46e71effabf87a31d42bbee59c34a26d63c8d31b22f0ed`；`TAKEOVER <url> format=<ext> [start=<ms>] [source=lms|cloud]`；三份 FX 档案）
-- `/system/vendor/rockbox-zx300/sony-cloud-body.js`（由 Remix `b77fae4` 宿主 + 当前 `qml/SonyLmsEntry.qml` 构建，含入口/设置页/音效/WiFi/ZeroTier 主页图标/带宽优化；本仓库不安装，632,594 字节，SHA-256 `0a2bd3de82d4e89f2aecb32eae59a3759c1e445d9a7b8e1c39f4c5b1ceba590f`）
+- `/system/vendor/rockbox-zx300/sony-cloud-body.js`（由 Remix `b77fae4` 宿主 + 当前 `qml/SonyLmsEntry.qml` 构建，含入口/设置页/音效/WiFi/ZeroTier 主页图标/带宽优化；本仓库不安装，634,024 字节，SHA-256 `19956f37504e410fa75b6778e1323050566ea330376d330377b5fabe3b8f6a16`）
 - `/system/vendor/rockbox-zx300/sony-cloud-entry.sh`（Remix 基础件；本仓库不安装，参考 SHA-256 `94f5ae3fe4c8dd55b7d6b5de8f8bd1fd31b6504c146cff35d728b6d17d9c6e52`）
 
 拆分前由 `sony-cloud-entry.sh` 在 QML 注入时启动 `lms-player`；Remix `31ea769` 之后该启动块已移除。adapter 只连接 LMS 地址/端口，不主动请求 WiFi。页面关闭后 WiFi 断开，adapter 继续等待下一次连接。
@@ -128,3 +128,8 @@ LMS 入口 QML `qml/SonyLmsEntry.qml` 需注入到 `sony-cloud-body.js`；`sony-
 
 - 参照网易云 `zx300_cloud_playback`，`lms-player` 在 bridge 播放且未暂停时持有 `zx300_lms_playback`：30 秒 TTL、每 10 秒续期；暂停、停止、退出释放；异常退出最多 30 秒过期。
 - 已验证播放持锁、暂停释放、恢复重持；用户确认播放中短按电源息屏 30 秒以上后正常唤醒。
+
+## 播放列表封面（2027-01-02）
+
+- 原因：播放列表首屏封面依赖 Repeater/ListView delegate 的 `Component.onCompleted` 一次性请求；曲库首屏同时启动多个专辑/播放列表 RPC 时可能超时，失败后没有重试，delegate 被复用时也不会重绑，因此往往要进入“全部”重新创建 delegate 才显示。
+- 修复：首曲封面改为按 playlist ID 缓存的串行队列，逐条请求 `playlisttracks` 取首曲艺术图；失败最多重试 3 次（2 秒间隔）。首屏与“全部播放列表”共用缓存；delegate 只绑定封面 ID，不再发一次性请求。

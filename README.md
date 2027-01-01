@@ -95,6 +95,11 @@ scripts/build.sh                 构建脚本（adapter + bridge + bridge-ctl）
 - 修复：`lms-player` 在 bridge 处于播放且未暂停时维护内核唤醒锁 `zx300_lms_playback`，30 秒 TTL、每 10 秒续期；暂停、停止、退出时立即释放；进程异常退出时最多 30 秒自动过期。
 - 验证：播放时 `/sys/power/wake_lock` 出现 `zx300_lms_playback`；暂停后释放，恢复播放重新持有；用户实测播放中短按电源息屏 30 秒以上后可正常唤醒。
 
+## 播放列表封面（2027-01-02）
+
+- 原因：播放列表首屏封面依赖 Repeater/ListView delegate 的 `Component.onCompleted` 一次性请求；曲库首屏同时启动多个专辑/播放列表 RPC 时可能超时，失败后没有重试，delegate 被复用时也不会重绑，因此往往要进入“全部”重新创建 delegate 才显示。
+- 修复：首曲封面改为按 playlist ID 缓存的串行队列，逐条请求 `playlisttracks` 取首曲艺术图；失败最多重试 3 次（2 秒间隔）。首屏与“全部播放列表”共用缓存；delegate 只绑定封面 ID，不再发一次性请求。
+
 ## ZeroTier（手动，仅 LMS）
 
 参考机加装可选的 ZeroTier，仅用于 LMS 网络可达性；**不改变文件共享/WebDAV，也不接管默认路由**。
@@ -107,7 +112,7 @@ scripts/build.sh                 构建脚本（adapter + bridge + bridge-ctl）
 
 ## 与 ZX300 Remix 的关系
 
-**ZX300 Remix 主仓库自 2026-12-31 的 `31ea769` 起已移除 LMS 代码和入口**（`lms-player`、`SonyLmsEntry.qml`、`docs/LMS_PLAYER.md`、`sony-cloud-entry.sh` 启动块、QML 构建注入、bridge 的 `format=<ext>` 支持）。本仓库是 LMS 代码的独立归属。当前设备仍保留 LMS 安装，且 `sony-cloud-body.js` 已更新为 Remix `b77fae4` 宿主 + 本仓库当前 QML 的构建结果（632,594 字节，SHA-256 `0a2bd3de82d4e89f2aecb32eae59a3759c1e445d9a7b8e1c39f4c5b1ceba590f`），其中包含本仓库最新设置页/音效/WiFi/曲库代码及主页 ZeroTier 手动图标。
+**ZX300 Remix 主仓库自 2026-12-31 的 `31ea769` 起已移除 LMS 代码和入口**（`lms-player`、`SonyLmsEntry.qml`、`docs/LMS_PLAYER.md`、`sony-cloud-entry.sh` 启动块、QML 构建注入、bridge 的 `format=<ext>` 支持）。本仓库是 LMS 代码的独立归属。当前设备仍保留 LMS 安装，且 `sony-cloud-body.js` 已更新为 Remix `b77fae4` 宿主 + 本仓库当前 QML 的构建结果（634,024 字节，SHA-256 `19956f37504e410fa75b6778e1323050566ea330376d330377b5fabe3b8f6a16`），其中包含本仓库最新设置页/音效/WiFi/曲库代码及主页 ZeroTier 手动图标。
 
 本仓库不重新实现 Remix 基础，设备上仍需要有：
 
@@ -145,7 +150,7 @@ sh scripts/build.sh
 
 - `lms-player`：272,392 字节，SHA-256 `c26ee5c6c4ea46262a1d79a85c1abd29c414f2fe32c07aee0bfa1d373986d26c`
 - `libzx300_player_bridge.so`：821,848 字节，SHA-256 `13e1b7446e6e8a8d0e46e71effabf87a31d42bbee59c34a26d63c8d31b22f0ed`
-- `sony-cloud-body.js`：632,594 字节，SHA-256 `0a2bd3de82d4e89f2aecb32eae59a3759c1e445d9a7b8e1c39f4c5b1ceba590f`（不在本仓库；由 Remix `b77fae4` 宿主 + 本仓库 QML 构建）
+- `sony-cloud-body.js`：634,024 字节，SHA-256 `19956f37504e410fa75b6778e1323050566ea330376d330377b5fabe3b8f6a16`（不在本仓库；由 Remix `b77fae4` 宿主 + 本仓库 QML 构建）
 - `ztctl`：37,140 字节，SHA-256 `fee5b6d9bfc8ebdbe4dfcf66cf0bee546699f5990ff92f882ed6b457f7218815`（安装到 `/system/vendor/rockbox-zx300/zerotier/ztctl`）
 
 ## 安装

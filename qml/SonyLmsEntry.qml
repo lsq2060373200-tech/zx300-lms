@@ -137,6 +137,11 @@ Rectangle {
  property var randomAlbums:[]
  property var recentAlbums:[]
  property var libraryPlaylists:[]
+ property var playlistArt: ({})
+ property var playlistArtQueue: []
+ property var playlistArtTries: ({})
+ property bool playlistArtBusy: false
+ property bool playlistArtPaused: false
  property var libraryAlbums:[]
  property var allAlbums:[]
  property var allPlaylists:[]
@@ -538,13 +543,42 @@ Rectangle {
   // No cross-size dedupe is done; Qt's image cache still reuses equal URLs.
   return "http://192.168.1.186:9000/music/"+id+"/cover_"+s+"x"+s+".jpg";
  }
- function fetchPlaylistFirstArt(playlistId,cb){
-  if(!playlistId){cb("");return;}
-  entry.lmsRpc("-",["playlisttracks",0,1,"playlist_id:"+playlistId],function(ok,r){
-   var id="";
-   if(ok&&r&&r.playlisttracks_loop&&r.playlisttracks_loop.length)id=r.playlisttracks_loop[0].artwork_track_id||r.playlisttracks_loop[0].id||"";
-   cb(id);
+ function storePlaylistArt(id,art){
+  if(!id||!art)return;
+  var m={},k;for(k in entry.playlistArt)m[k]=entry.playlistArt[k];
+  m[id]=art;entry.playlistArt=m;
+ }
+ function pumpPlaylistArt(){
+  if(entry.playlistArtBusy||entry.playlistArtPaused||!entry.playlistArtQueue.length)return;
+  var id=entry.playlistArtQueue[0];entry.playlistArtBusy=true;
+  entry.lmsRpc("-",["playlisttracks",0,1,"playlist_id:"+id],function(ok,r){
+   entry.playlistArtBusy=false;
+   var art="";
+   if(ok&&r&&r.playlisttracks_loop&&r.playlisttracks_loop.length)
+    art=r.playlisttracks_loop[0].artwork_track_id||r.playlisttracks_loop[0].id||"";
+   if(entry.playlistArtQueue.length&&entry.playlistArtQueue[0]===id)
+    entry.playlistArtQueue=entry.playlistArtQueue.slice(1);
+   if(art){entry.storePlaylistArt(id,art);delete entry.playlistArtTries[id];}
+   else if(!ok){
+    var tries=(entry.playlistArtTries[id]||0)+1;entry.playlistArtTries[id]=tries;
+    if(tries<=3){
+     entry.playlistArtQueue.push(id);entry.playlistArtPaused=true;playlistArtRetryTimer.restart();
+    }
+   }
+   if(!entry.playlistArtPaused)entry.pumpPlaylistArt();
   });
+ }
+ function queuePlaylistCovers(list){
+  if(!list)return;
+  var q=entry.playlistArtQueue;
+  for(var i=0;i<list.length;i++){
+   var p=list[i];if(!p||!p.id)continue;
+   if(p.artwork_track_id){entry.storePlaylistArt(p.id,p.artwork_track_id);continue;}
+   if(entry.playlistArt[p.id])continue;
+   if(q.indexOf(p.id)<0)q.push(p.id);
+  }
+  entry.playlistArtQueue=q;
+  if(!entry.playlistArtPaused)entry.pumpPlaylistArt();
  }
  function fmtTime(sec){sec=Math.max(0,Math.floor(sec||0));var m=Math.floor(sec/60),s=sec%60;return m+":"+(s<10?"0":"")+s;}
  function audioFormatLabel(t){
@@ -595,7 +629,7 @@ Rectangle {
   function finish(){entry.libraryReqCount--;if(entry.libraryReqCount<=0)entry.libraryLoading=false;}
   entry.lmsRpc("-",["albums",0,20,"sort:random","tags:alyj"],function(ok,r){if(ok&&r.albums_loop)entry.randomAlbums=r.albums_loop;finish();});
   entry.lmsRpc("-",["albums",0,20,"sort:changed","tags:alyj"],function(ok,r){if(ok&&r.albums_loop)entry.recentAlbums=r.albums_loop;finish();});
-  entry.lmsRpc("-",["playlists",0,8,"tags:u"],function(ok,r){if(ok&&r.playlists_loop)entry.libraryPlaylists=r.playlists_loop;finish();});
+  entry.lmsRpc("-",["playlists",0,8,"tags:u"],function(ok,r){if(ok&&r&&r.playlists_loop){entry.libraryPlaylists=r.playlists_loop;entry.queuePlaylistCovers(r.playlists_loop);}finish();});
   entry.lmsRpc("-",["albums",0,8,"sort:album","tags:alyj"],function(ok,r){if(ok&&r.albums_loop)entry.libraryAlbums=r.albums_loop;finish();});
  }
  function fetchRandom(){
@@ -620,7 +654,7 @@ Rectangle {
     if(ep!==entry.allBrowseEpoch)return;
     entry.allLoading=false;if(!ok||!r)return;
     var total=typeof r.count==="number"?r.count:0;
-    entry.allTotal=total;entry.allPageCount=Math.max(1,Math.ceil(total/pageSize));entry.allPlaylists=r.playlists_loop||[];
+    entry.allTotal=total;entry.allPageCount=Math.max(1,Math.ceil(total/pageSize));entry.allPlaylists=r.playlists_loop||[];entry.queuePlaylistCovers(entry.allPlaylists);
    });
    return;
   }
@@ -968,6 +1002,7 @@ Rectangle {
  Timer {interval:250;repeat:true;running:entry.playerOpen&&entry.lmsMode==="play"&&entry.lmsDuration>0&&!entry.seekDragging&&entry.screenOn;onTriggered:{if(entry.lmsTime<entry.lmsDuration)entry.lmsTime=Math.min(entry.lmsDuration,entry.lmsTime+0.25);entry.updateLyricsIndex();}}
  Timer {id:volumeSendTimer;interval:120;repeat:false;onTriggered:entry.sendVolume()}
  Timer {id:ztRefreshDelay;interval:2500;repeat:false;onTriggered:entry.ztRefresh()}
+ Timer {id:playlistArtRetryTimer;interval:2000;repeat:false;onTriggered:{entry.playlistArtPaused=false;entry.pumpPlaylistArt();}}
  Timer {id:playerOpenTimer;interval:300;repeat:false;onTriggered:{if(entry.pendingPlayer){entry.pendingPlayer=false;entry.libraryOpen=false;entry.playerOpen=true;entry.queueOpen=false;if(!entry.albumOpen)entry.allOpen=false;entry.pollUiStatus();}}}
  Timer {interval:2500;repeat:true;running:entry.pageOpen&&entry.libraryOpen&&entry.randomAlbums.length===0&&entry.screenOn;onTriggered:{if(entry.wifiUp&&!entry.libraryLoading)entry.fetchLibrary();}}
  Item {x:12;y:(entry.height-height)/2;width:64;height:64;scale:Math.min(1,Math.max(0,(entry.height-4)/64))
@@ -1357,13 +1392,13 @@ Rectangle {objectName:"LmsLibraryPage";anchors.fill:parent;visible:entry.library
       Column {width:432;spacing:6
        Repeater {model:entry.libraryPlaylists
         Rectangle {width:432;height:82;radius:12;color:libPlayHit.pressed?"#1e242b":"#171b20";border.width:1;border.color:"#28313a"
-         property string artId:""
-         Component.onCompleted: if(!modelData.artwork_track_id) entry.fetchPlaylistFirstArt(modelData.id,function(id){artId=id;})
+         property string artId: entry.playlistArt[modelData.id]||modelData.artwork_track_id||modelData.id
+
          Rectangle {x:8;y:9;width:64;height:64;radius:8;color:"#222b34"
           Text {anchors.centerIn:parent;text:"♪";color:"#3a4652";font.pixelSize:30}
          }
          Loader {x:8;y:9;width:64;height:64;sourceComponent:lmsCover
-          property string coverId:artId||modelData.artwork_track_id||modelData.id
+          property string coverId:artId
           onLoaded:if(item){item.artworkId=coverId}
           onCoverIdChanged:if(item)item.artworkId=coverId
          }
@@ -1454,13 +1489,13 @@ Rectangle {objectName:"LmsLibraryPage";anchors.fill:parent;visible:entry.library
     }
     ListView {objectName:"LmsAllPlaylistList";visible:entry.allMode==="playlists";x:24;y:116;width:432;height:parent.height-116-64;clip:true;spacing:6;model:entry.allPlaylists
      delegate: Rectangle {width:432;height:82;radius:12;color:allPlayHit.pressed?"#1e242b":"#171b20";border.width:1;border.color:"#28313a"
-      property string artId:""
-      Component.onCompleted: if(!modelData.artwork_track_id) entry.fetchPlaylistFirstArt(modelData.id,function(id){artId=id;})
+      property string artId: entry.playlistArt[modelData.id]||modelData.artwork_track_id||modelData.id
+
       Rectangle {x:8;y:9;width:64;height:64;radius:8;color:"#222b34"
        Text {anchors.centerIn:parent;text:"♪";color:"#3a4652";font.pixelSize:30}
       }
       Loader {x:8;y:9;width:64;height:64;sourceComponent:lmsCover
-       property string coverId:artId||modelData.artwork_track_id||modelData.id
+       property string coverId:artId
        onLoaded:if(item){item.artworkId=coverId}
        onCoverIdChanged:if(item)item.artworkId=coverId
       }
