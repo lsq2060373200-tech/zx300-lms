@@ -37,6 +37,10 @@ static const char *BRIDGE_SOCKET = "/tmp/zx300-walkman-player.sock";
 static const char *STATUS_PATH = "/tmp/lms-player.status";
 static const char *LOG_PATH = "/tmp/lms-player.log";
 static const char *PLAYER_NAME = "ZX300A-LMS";
+static const char *RATE_PATH = "/data/rockbox-zx300/lms-max-rate";
+static const int DEFAULT_MAX_SAMPLE_RATE = 384000;
+static int g_max_sample_rate = DEFAULT_MAX_SAMPLE_RATE;
+static int g_ctl_fd = -1;
 
 static const uint8_t kMac[6] = {0x02, 0x08, 0x22, 0x94, 0xc9, 0xfc};
 static std::string g_lms_host = "192.168.1.186";
@@ -317,7 +321,7 @@ static void send_helo() {
     // dsf/dff/wav/alc are LMS content-type names (not "dsd"/"pcm").
     std::string caps = "dsf,dff,wav,alc,flc,mp3,Model=squeezelite,ModelName=";
     caps += PLAYER_NAME;
-    caps += ",AccuratePlayPoints=1,HasDigitalOut=1,MaxSampleRate=192000,Firmware=remix-lms-1";
+    caps += ",AccuratePlayPoints=1,HasDigitalOut=1,MaxSampleRate=" + std::to_string(g_max_sample_rate) + ",Firmware=remix-lms-1";
     std::vector<uint8_t> p(44 + caps.size(), 0);
     memcpy(p.data(), "HELO", 4);
     put32(p.data(), 4, (uint32_t)(36 + caps.size()));
@@ -377,6 +381,123 @@ static void close_stream(bool restore) {
     g_fallback_url.clear();
     g_fallback_ext.clear();
     g_takeover_kind.store(0);
+}
+
+static bool valid_max_rate(int rate) {
+    return rate == 44100 || rate == 48000 || rate == 88200 || rate == 96000 ||
+           rate == 176400 || rate == 192000 || rate == 384000;
+}
+
+static void load_max_rate() {
+    FILE *f = fopen(RATE_PATH, "r");
+    int rate = 0;
+    if (f) {
+        if (fscanf(f, "%d", &rate) == 1 && valid_max_rate(rate)) g_max_sample_rate = rate;
+        fclose(f);
+    }
+}
+
+static void save_max_rate() {
+    FILE *f = fopen(RATE_PATH, "w");
+    if (f) {
+        fprintf(f, "%d\n", g_max_sample_rate);
+        fclose(f);
+        chmod(RATE_PATH, 0644);
+    }
+}
+
+static void force_lms_reconnect(const char *detail) {
+    if (g_lms_fd >= 0) {
+        close_stream(true);
+        close(g_lms_fd);
+        g_lms_fd = -1;
+        g_lms_rx.clear();
+    }
+    set_status("waiting", detail);
+    logf_("%s; max sample rate=%d", detail, g_max_sample_rate);
+}
+
+static void reply_ctl(int fd, int code, const std::string &body) {
+    char hdr[192];
+    int n = snprintf(hdr, sizeof hdr,
+                     "HTTP/1.0 %d %s\r\nContent-Type: text/plain\r\n"
+                     "Content-Length: %zu\r\nConnection: close\r\n\r\n",
+                     code, code == 200 ? "OK" : "Error", body.size());
+    if (n > 0) send_all(fd, (const uint8_t *)hdr, (size_t)n);
+    send_all(fd, (const uint8_t *)body.data(), body.size());
+}
+
+static void handle_ctl_client(int fd) {
+    char req[512];
+    ssize_t n = recv(fd, req, sizeof req - 1, 0);
+    if (n <= 0) { close(fd); return; }
+    req[n] = 0;
+    std::string line(req);
+    size_t eol = line.find_first_of("\r\n");
+    if (eol != std::string::npos) line.resize(eol);
+    if (line.rfind("GET ", 0) != 0) { reply_ctl(fd, 400, "bad request\n"); close(fd); return; }
+    std::string path = line.substr(4);
+    size_t sp = path.find(' ');
+    if (sp != std::string::npos) path.resize(sp);
+
+    std::string body = "rate=" + std::to_string(g_max_sample_rate) + "\n";
+    if (path == "/max-rate" || path.empty()) {
+        reply_ctl(fd, 200, body);
+        close(fd);
+        return;
+    }
+    if (path.rfind("/max-rate?", 0) == 0) {
+        size_t vp = path.find("value=");
+        if (vp != std::string::npos) {
+            int rate = atoi(path.c_str() + vp + 6);
+            if (!valid_max_rate(rate)) {
+                reply_ctl(fd, 400, "bad rate\n");
+                close(fd);
+                return;
+            }
+            bool changed = rate != g_max_sample_rate;
+            g_max_sample_rate = rate;
+            save_max_rate();
+            body = "rate=" + std::to_string(g_max_sample_rate) + "\n";
+            reply_ctl(fd, 200, body);
+            close(fd);
+            if (changed) force_lms_reconnect("采样率上限已切换，重新连接 LMS");
+            return;
+        }
+    }
+    reply_ctl(fd, 404, "not found\n");
+    close(fd);
+}
+
+static void handle_ctl() {
+    for (;;) {
+        int cfd = accept(g_ctl_fd, nullptr, nullptr);
+        if (cfd < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        handle_ctl_client(cfd);
+    }
+}
+
+static void start_ctl_server() {
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return;
+    int one = 1;
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    struct sockaddr_in a {};
+    a.sin_family = AF_INET;
+    a.sin_port = htons(18091);
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (bind(fd, (struct sockaddr *)&a, sizeof a) != 0 || listen(fd, 8) != 0) {
+        logf_("rate control bind failed errno=%d", errno);
+        close(fd);
+        return;
+    }
+    int fl = fcntl(fd, F_GETFL, 0);
+    if (fl >= 0) fcntl(fd, F_SETFL, fl | O_NONBLOCK);
+    g_ctl_fd = fd;
+    logf_("rate control ready port=18091");
 }
 
 // ── LMS track metadata (JSON-RPC) ───────────────────────────────────────────
@@ -1229,11 +1350,13 @@ int main(int argc, char **argv) {
     signal(SIGPIPE, SIG_IGN);
     signal(SIGTERM, on_signal);
     signal(SIGINT, on_signal);
+    load_max_rate();
+    start_ctl_server();
     unlink(STATUS_PATH);
     lms_set_hold(false);
     set_status("waiting", "starting");
     update_device_status(true);
-    logf_("starting host=%s port=%d player=%s", g_lms_host.c_str(), g_lms_port, PLAYER_NAME);
+    logf_("starting host=%s port=%d player=%s max_rate=%d", g_lms_host.c_str(), g_lms_port, PLAYER_NAME, g_max_sample_rate);
 
     while (!g_stop) {
         if (g_lms_fd < 0) {
@@ -1252,12 +1375,20 @@ int main(int argc, char **argv) {
             logf_("connected to LMS");
         }
 
-        struct pollfd pf[1];
+        struct pollfd pf[2];
+        int nfds = 1;
         pf[0].fd = g_lms_fd;
         pf[0].events = POLLIN;
         pf[0].revents = 0;
-        int pr = poll(pf, 1, 200);
+        if (g_ctl_fd >= 0) {
+            pf[1].fd = g_ctl_fd;
+            pf[1].events = POLLIN;
+            pf[1].revents = 0;
+            nfds = 2;
+        }
+        int pr = poll(pf, nfds, 200);
         if (pr > 0 && (pf[0].revents & (POLLIN | POLLHUP | POLLERR))) read_lms();
+        if (pr > 0 && nfds > 1 && (pf[1].revents & POLLIN)) handle_ctl();
         if (g_lms_fd < 0) continue;
         uint64_t now = now_ms();
         if (now - g_last_heartbeat >= 1000) {

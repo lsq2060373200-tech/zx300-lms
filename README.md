@@ -18,6 +18,7 @@ LMS（SlimProto :3483 / JSON-RPC :9000）
   ├─ QML ── bridge HTTP :18756（/lms-status、/lms-volume、/lms-* 音效）
   └─ QML ── zxdav WiFi HTTP :18084（按需连接；熄屏未播放 60s 断开）
   └─ QML ── ztctl HTTP :18090（主页图标手动启停 ZeroTier；仅 LMS）
+  └─ QML ── lms-player HTTP :18091（LMS 采样率上限；44.1–192k 可选）
 ```
 
 - LMS 播放器能力声明按顺序为 `dsf,dff,wav,alc,flc,mp3`；顺序会影响 LMS 选的转码配置，`flc` 必须排在 `aif` 前。
@@ -27,7 +28,7 @@ LMS（SlimProto :3483 / JSON-RPC :9000）
 - 进度条 Seek：LMS 停流后以新的 `startOffset` 重启流；`lms-player` 读取 `status.time`，在 `TAKEOVER` 上带 `start=<ms>`，bridge 在第一次 `Play` 前先 `SeekTime` 到该位置，并把 STAT elapsed 换算成相对值；之后只做位置确认，只有 bridge 没有接受 `start` 时才退化为补发 `SEEK`。设备重启/断线重连续播也走同一路径。
 - 曲尾由 `lms-player` 的 `finish_track()` 依据 bridge 的 `cur/total` 判定，并向 LMS 先发 `STMd` 再发 `STMu`（`STMu` 才是正常曲尾，Song Mix 依赖它）；新曲 TAKEOVER 后先等待 bridge 不再返回上一首的 `cur==dur`，避免连跳两首。
 - 主页入口右侧（空网格位）有手动 **ZeroTier** 图标：仅用于 LMS 网络，默认关闭，不接文件共享，也不接管默认路由；细节见下方 [ZeroTier（手动，仅 LMS）](#zerotier手动仅-lms)。
-- 设置页（`qml/SonyLmsEntry.qml`）：主页提供“音效”和独立 WiFi 选择。音效页是单页滚动（DSEE HX、直接源、动态音量均衡、均衡器/10 段增益、DC 相位、黑胶），使用 LMS 独立档案 `fx-lms`，与 Walkman 主系统、网易云 `fx-cloud` 分开保存；播放 LMS 时自动切到该档案，离开恢复主系统。WiFi 页复用 File Sharing 的 `zxdav` 接口，进入按需联网；离开立即断开，熄屏且未播放 60 秒也会断开，亮屏/恢复播放自动重连。
+- 设置页（`qml/SonyLmsEntry.qml`）：主页提供“音效”、独立 WiFi 选择和“带宽优化”采样率上限；带宽优化默认关闭（原生 384kHz），可选 44.1–192kHz，不做 DSD/格式转换。音效页是单页滚动（DSEE HX、直接源、动态音量均衡、均衡器/10 段增益、DC 相位、黑胶），使用 LMS 独立档案 `fx-lms`，与 Walkman 主系统、网易云 `fx-cloud` 分开保存；播放 LMS 时自动切到该档案，离开恢复主系统。WiFi 页复用 File Sharing 的 `zxdav` 接口，进入按需联网；离开立即断开，熄屏且未播放 60 秒也会断开，亮屏/恢复播放自动重连。
 
 更详细的设计、格式矩阵与限制见 [docs/LMS_PLAYER.md](docs/LMS_PLAYER.md)。
 
@@ -80,6 +81,14 @@ scripts/build.sh                 构建脚本（adapter + bridge + bridge-ctl）
 - 播放/暂停按下后图标立即切换：先本地乐观更新，再发 LMS 命令；命令确认前和 1200ms 保护窗口内忽略轮询回写，失败则恢复原状态。实测点击后 0.25s 截图已切换，2s 后不回弹。
 - 进度数字改为 250ms 本地平滑推进，不依赖歌词是否存在；LMS 轮询只在暂停、切歌或偏移超过 2 秒时纠偏，避免每秒回写造成数字倒退/跳变。连续帧实测 1:04→1:04→1:05→1:05。
 
+## 采样率上限与原生 DSD（2027-01-01）
+
+- `lms-player` 的 HELO 默认上报 `MaxSampleRate=384000`，编码仍为 `dsf,dff,wav,alc,flc,mp3`；**不做 DSD 转 PCM，也不做 FLAC/WAV/PCM 格式选择**。DSD 继续原生输出。
+- LMS 页面“设置”区新增“带宽优化”入口。页面可选上限：`44.1 / 48 / 88.2 / 96 / 176.4 / 192 kHz`；“关闭”表示原生 384kHz。开启后由 LMS 服务端对高于上限的 PCM 重采样；DSD 不受该上限限制。
+- 上限由 `lms-player` 的 HELO 控制。新增本机控制口 `127.0.0.1:18091`：`GET /max-rate` 查询，`GET /max-rate?value=<rate>` 设置；修改后立即重连 LMS 并重新发送 HELO，当前播放可能中断。
+- 设置保存在 `/data/rockbox-zx300/lms-max-rate`；删除文件或设为 `384000` 即恢复原生上限。
+- 实测：352.8kHz DXD FLAC（track 27231，LMS `samplerate=352800`、`samplesize=24`）走原生 `format=flac` TAKEOVER；DSD256（track 28933，DSF 头采样率 `11289600`）走原生 `format=dsf` TAKEOVER。当前曲库没有 384kHz PCM 样本，因此 384kHz 上限通过 HELO 与 352.8kHz 曲目间接验证。
+
 ## ZeroTier（手动，仅 LMS）
 
 参考机加装可选的 ZeroTier，仅用于 LMS 网络可达性；**不改变文件共享/WebDAV，也不接管默认路由**。
@@ -92,7 +101,7 @@ scripts/build.sh                 构建脚本（adapter + bridge + bridge-ctl）
 
 ## 与 ZX300 Remix 的关系
 
-**ZX300 Remix 主仓库自 2026-12-31 的 `31ea769` 起已移除 LMS 代码和入口**（`lms-player`、`SonyLmsEntry.qml`、`docs/LMS_PLAYER.md`、`sony-cloud-entry.sh` 启动块、QML 构建注入、bridge 的 `format=<ext>` 支持）。本仓库是 LMS 代码的独立归属。当前设备仍保留 LMS 安装，且 `sony-cloud-body.js` 已更新为 Remix `b77fae4` 宿主 + 本仓库当前 QML 的构建结果（627,146 字节，SHA-256 `c203466e1d936323512b9b5ec6031da9a4ec21c7bb076538167ab65eb5a93ee2`），其中包含本仓库最新设置页/音效/WiFi/曲库代码及主页 ZeroTier 手动图标。
+**ZX300 Remix 主仓库自 2026-12-31 的 `31ea769` 起已移除 LMS 代码和入口**（`lms-player`、`SonyLmsEntry.qml`、`docs/LMS_PLAYER.md`、`sony-cloud-entry.sh` 启动块、QML 构建注入、bridge 的 `format=<ext>` 支持）。本仓库是 LMS 代码的独立归属。当前设备仍保留 LMS 安装，且 `sony-cloud-body.js` 已更新为 Remix `b77fae4` 宿主 + 本仓库当前 QML 的构建结果（632,489 字节，SHA-256 `48ddf166416c01907edffb5b3a4a46a5e9adab49588a108833e25bd6527f53fd`），其中包含本仓库最新设置页/音效/WiFi/曲库代码及主页 ZeroTier 手动图标。
 
 本仓库不重新实现 Remix 基础，设备上仍需要有：
 
@@ -128,9 +137,9 @@ sh scripts/build.sh
 
 参考设备上当前部署的产物（供比对；换工具链/源码后哈希可能不同）：
 
-- `lms-player`：266,032 字节，SHA-256 `ce64398caa07eb40d7e6a0ac88da9d0f5aa37222dbb2b0d24375f7de07798a70`
+- `lms-player`：271,396 字节，SHA-256 `ea14a692cce9d8046c48b611a6605e0a389eac68a7098d0d18f8c42333f65b44`
 - `libzx300_player_bridge.so`：821,848 字节，SHA-256 `13e1b7446e6e8a8d0e46e71effabf87a31d42bbee59c34a26d63c8d31b22f0ed`
-- `sony-cloud-body.js`：627,146 字节，SHA-256 `c203466e1d936323512b9b5ec6031da9a4ec21c7bb076538167ab65eb5a93ee2`（不在本仓库；由 Remix `b77fae4` 宿主 + 本仓库 QML 构建）
+- `sony-cloud-body.js`：632,489 字节，SHA-256 `48ddf166416c01907edffb5b3a4a46a5e9adab49588a108833e25bd6527f53fd`（不在本仓库；由 Remix `b77fae4` 宿主 + 本仓库 QML 构建）
 - `ztctl`：37,140 字节，SHA-256 `fee5b6d9bfc8ebdbe4dfcf66cf0bee546699f5990ff92f882ed6b457f7218815`（安装到 `/system/vendor/rockbox-zx300/zerotier/ztctl`）
 
 ## 安装
@@ -195,7 +204,8 @@ adb reboot
 
 - 2027-01-01：退出释放实测：LMS 播放 FLAC（PCM RUNNING）时点右上返回，LMS mode→stop，lms-player 回到 connected，PCM 全部 closed；随后点击网易云正常打开。当时 QML body 624,421 B，SHA-256 `18da8ca80aad0a4394853e10141121f02ae772b638b14f0bc047e2877262b019`。
 - 2027-01-01：ZeroTier（仅 LMS）实测：重启后 helper 在、daemon 关闭；主页点击启动 → 网络 `d2f9778bf02036c8` 获得 `10.211.13.22/24`，自定义 planet 根在线；仅 `wlan0` 默认路由，无 0.0.0.0/0；点击关闭后 daemon 退出；启动中与启用图标均为 `#83dfc6`。未改动 WebDAV/文件共享。
-- 2027-01-01：清理审计：QML 180 个 property、129 个 function 全部有引用；移除 28 个未引用 id；清理 `ztctl` 未用头文件与 HTTP 响应的多余拷贝。回归确认主页图标启停、LMS 页面打开和返回正常；最终 body 627,146 B，helper 37,140 B。
+- 2027-01-01：原生采样率/带宽优化实测：HELO `MaxSampleRate=384000`；带宽优化页 44.1k 与关闭（384k）切换均触发 lms-player 重连并重新 HELO。352.8k DXD 和 DSD256 均原生播放（`format=flac`/`format=dsf`）；DSD256 曲目 28933 的 DSF 头采样率为 11289600。曲库无 384k PCM 样本。
+- 2027-01-01：清理审计：QML 180 个 property、129 个 function 全部有引用；移除 28 个未引用 id；清理 `ztctl` 未用头文件与 HTTP 响应的多余拷贝。回归确认主页图标启停、LMS 页面打开和返回正常；当时 body 627,146 B，helper 37,140 B。
 - 2027-01-01：封面分档实测：曲库随机/最近专辑、播放列表和迷你栏封面正常显示；缩略图共用 132/68 档缓存，播放页 400 不缓存。
 - 2027-01-01：`STMd`+`STMu` 新曲接管 guard 修复连跳两首；普通切歌仅进一首，11 项队尾 Song Mix 占位仍自动展开为 10 首。
 - 2027-01-01：电池/屏幕由 lms-player 状态文件提供；熄屏暂停 65s WiFi 断开、亮屏 15s 内重连；熄屏播放 68s 保持连接。

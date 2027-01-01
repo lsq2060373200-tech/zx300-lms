@@ -75,9 +75,9 @@ LMS 入口 QML `qml/SonyLmsEntry.qml` 需注入到 `sony-cloud-body.js`；`sony-
 
 设备安装位置 / 当前参考哈希：
 
-- `/system/vendor/rockbox-zx300/network/lms-player`（266,032 字节，SHA-256 `ce64398caa07eb40d7e6a0ac88da9d0f5aa37222dbb2b0d24375f7de07798a70`）
+- `/system/vendor/rockbox-zx300/network/lms-player`（271,396 字节，SHA-256 `ea14a692cce9d8046c48b611a6605e0a389eac68a7098d0d18f8c42333f65b44`）
 - `/system/vendor/rockbox-zx300/libzx300_player_bridge.so`（821,848 字节，SHA-256 `13e1b7446e6e8a8d0e46e71effabf87a31d42bbee59c34a26d63c8d31b22f0ed`；`TAKEOVER <url> format=<ext> [start=<ms>] [source=lms|cloud]`；三份 FX 档案）
-- `/system/vendor/rockbox-zx300/sony-cloud-body.js`（由 Remix `b77fae4` 宿主 + 当前 `qml/SonyLmsEntry.qml` 构建，含入口/设置页/音效/WiFi/ZeroTier 主页图标；本仓库不安装，627,146 字节，SHA-256 `c203466e1d936323512b9b5ec6031da9a4ec21c7bb076538167ab65eb5a93ee2`）
+- `/system/vendor/rockbox-zx300/sony-cloud-body.js`（由 Remix `b77fae4` 宿主 + 当前 `qml/SonyLmsEntry.qml` 构建，含入口/设置页/音效/WiFi/ZeroTier 主页图标/带宽优化；本仓库不安装，632,489 字节，SHA-256 `48ddf166416c01907edffb5b3a4a46a5e9adab49588a108833e25bd6527f53fd`）
 - `/system/vendor/rockbox-zx300/sony-cloud-entry.sh`（Remix 基础件；本仓库不安装，参考 SHA-256 `94f5ae3fe4c8dd55b7d6b5de8f8bd1fd31b6504c146cff35d728b6d17d9c6e52`）
 
 拆分前由 `sony-cloud-entry.sh` 在 QML 注入时启动 `lms-player`；Remix `31ea769` 之后该启动块已移除。adapter 只连接 LMS 地址/端口，不主动请求 WiFi。页面关闭后 WiFi 断开，adapter 继续等待下一次连接。
@@ -115,3 +115,12 @@ LMS 入口 QML `qml/SonyLmsEntry.qml` 需注入到 `sony-cloud-body.js`；`sony-
 - 当前 `sony-cloud-body.js` 是 Remix `b77fae4` 宿主 + 本仓库 QML 的生成件；Remix `31ea769` 已移除 LMS 注入，直接重建 Remix 不会生成带 LMS 入口的 body。本仓库不保存该生成件。
 - 满屏布局：主页/音效/WiFi 均使用紧凑头部（height 100）和全屏内容。音效 Flickable 从 y=116 铺到屏幕底部，WiFi 列表从 y=210 铺到底部，密码键盘从 y=300 铺到底部；之前为避开 native 顶/底区域而做的高头部/短内容已撤掉。
 - 主要页面返回按钮已下移到 y=40（原理同顶部约 60px 的 ADB 合成触摸不响应区域）；真机手指仍需确认。WiFi 密码键盘同样只做了布局检查，未完成真实联网验证。
+
+## 最大采样率与带宽优化（2027-01-01）
+
+- `lms-player` HELO 默认 `MaxSampleRate=384000`；DSD 保持原生，不做 DSD 或格式转换。
+- LMS 设置页“带宽优化”入口可选 44.1/48/88.2/96/176.4/192 kHz；“关闭”为原生 384kHz。
+- `lms-player` 本机控制口 `127.0.0.1:18091`：`GET /max-rate`、`GET /max-rate?value=<rate>`；切换后重连并重新 HELO。
+- 设置存于 `/data/rockbox-zx300/lms-max-rate`，默认 384000。
+- 实测 DXD 352.8kHz/24bit FLAC（LMS `samplerate=352800`）与 DSD256（DSF `11289600`）均原生 TAKEOVER；当前曲库无 384kHz PCM 样本。
+

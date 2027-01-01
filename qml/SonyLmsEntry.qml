@@ -24,6 +24,11 @@ Rectangle {
  property string ztNetStatus:""
  property string ztIp:""
  property string ztError:""
+ property bool bandwidthPageOpen:false
+ property int bandwidthRate:384000
+ property bool bandwidthBusy:false
+ property string bandwidthError:""
+ property int bandwidthLast:192000
 
  property bool pendingPlayer:false
  property bool albumOpen:false
@@ -240,6 +245,47 @@ Rectangle {
    if(xhr.status===200){entry.ztApply(xhr.responseText);if(want)ztRefreshDelay.restart();}else entry.ztError="控制服务不可用";
   };
   xhr.open("GET","http://127.0.0.1:18090"+(want?"/start":"/stop"),true);xhr.send();
+ }
+ function bandwidthLabel(v){
+  if(v>=384000)return "384 kHz";
+  if(v===176400)return "176.4 kHz";
+  if(v===88200)return "88.2 kHz";
+  return (v/1000)+" kHz";
+ }
+ function bandwidthParse(text){
+  var m=String(text||"").match(/rate=(\d+)/);if(!m)return false;
+  var r=parseInt(m[1]);entry.bandwidthRate=r;if(r<384000)entry.bandwidthLast=r;return true;
+ }
+ function bandwidthLoad(){
+  if(entry.bandwidthBusy)return;
+  entry.bandwidthBusy=true;entry.bandwidthError="";
+  var xhr=new XMLHttpRequest();
+  xhr.onreadystatechange=function(){
+   if(xhr.readyState!==4)return;
+   entry.bandwidthBusy=false;
+   if(xhr.status===200){if(!entry.bandwidthParse(xhr.responseText))entry.bandwidthError="采样率状态无效";}
+   else entry.bandwidthError="采样率控制服务不可用";
+  };
+  xhr.open("GET","http://127.0.0.1:18091/max-rate",true);xhr.send();
+ }
+ function bandwidthSet(rate){
+  if(entry.bandwidthBusy)return;
+  entry.bandwidthBusy=true;entry.bandwidthError="";
+  var xhr=new XMLHttpRequest();
+  xhr.onreadystatechange=function(){
+   if(xhr.readyState!==4)return;
+   entry.bandwidthBusy=false;
+   if(xhr.status===200){entry.bandwidthParse(xhr.responseText);}
+   else entry.bandwidthError="无法设置采样率上限";
+  };
+  xhr.open("GET","http://127.0.0.1:18091/max-rate?value="+rate,true);xhr.send();
+ }
+ function bandwidthToggle(){
+  if(entry.bandwidthBusy)return;
+  entry.bandwidthSet(entry.bandwidthRate<384000?384000:(entry.bandwidthLast||192000));
+ }
+ function openBandwidthPage(){
+  entry.bandwidthPageOpen=true;entry.bandwidthLoad();
  }
  function readKey(){
   var xhr=new XMLHttpRequest(),epoch=requestEpoch;
@@ -886,7 +932,7 @@ Rectangle {
  }
  function openPage(){
   if(entry.pageOpen||!entry.rootItem)return;
-  entry.resetWifiPanel();entry.fxPageOpen=false;
+  entry.resetWifiPanel();entry.fxPageOpen=false;entry.bandwidthPageOpen=false;
   entry.pageOpen=true;entry.requestEpoch++;entry.key="";entry.wifiText="正在连接 WiFi…";
   entry.wifiUp=false;entry.wifiWanted=false;entry.wifiPending=false;
   entry.statusState="waiting";entry.statusDetail="";entry.statusServer="";
@@ -905,7 +951,7 @@ Rectangle {
   if(!entry.pageOpen)return;
   if(entry.statusState==="playing"||entry.statusState==="paused")entry.lmsRpc(entry.lmsMac,["stop"],function(){});
   entry.wifiOff();
-  entry.closeWifiPage();entry.fxPageOpen=false;entry.libraryOpen=false;entry.allOpen=false;entry.playerOpen=false;entry.queueOpen=false;entry.albumOpen=false;entry.albumReturn="";entry.playerReturnArtist=false;entry.searchOpen=false;entry.searchInputOpen=false;entry.artistOpen=false;entry.volumeDragging=false;entry.volumePending=-1;entry.seekDragging=false;entry.pageJumpOpen=false;entry.pageJumpValue="";
+  entry.closeWifiPage();entry.fxPageOpen=false;entry.bandwidthPageOpen=false;entry.libraryOpen=false;entry.allOpen=false;entry.playerOpen=false;entry.queueOpen=false;entry.albumOpen=false;entry.albumReturn="";entry.playerReturnArtist=false;entry.searchOpen=false;entry.searchInputOpen=false;entry.artistOpen=false;entry.volumeDragging=false;entry.volumePending=-1;entry.seekDragging=false;entry.pageJumpOpen=false;entry.pageJumpValue="";
   entry.pageOpen=false;entry.requestEpoch++;entry.wifiPending=false;entry.screenOn=true;entry.screenKnown=false;entry.wifiIdleOff=false;entry.wifiIdleSince=0;entry.queuePollAt=0;
   if(entry.page){entry.page.destroy();entry.page=null;}
  }
@@ -998,6 +1044,10 @@ Rectangle {
     Text {x:parent.width-64;y:14;width:50;horizontalAlignment:Text.AlignRight;text:entry.lmsVolumeReachable?Math.round(entry.lmsVolume):"--";color:entry.lmsVolumeReachable?"#83dfc6":"#a3acb8";font.pixelSize:16}
    }
    Text {x:24;y:410;text:"设置";color:"#83dfc6";font.pixelSize:16;font.letterSpacing:1}
+ Rectangle {objectName:"LmsBandwidthButton";x:parent.width-146;y:400;width:122;height:34;radius:17;color:bwHit.pressed?"#34424f":"#222b34"
+  Text {anchors.centerIn:parent;text:entry.bandwidthRate<384000?"带宽 "+entry.bandwidthLabel(entry.bandwidthRate):"带宽优化";color:entry.bandwidthRate<384000?"#83dfc6":"#eaeef3";font.pixelSize:14;elide:Text.ElideRight}
+  MouseArea {id:bwHit;anchors.fill:parent;onClicked:entry.openBandwidthPage()}
+ }
    Rectangle {objectName:"LmsFxRow";x:24;y:436;width:parent.width-48;height:86;radius:16;color:fxRowHit.pressed?"#1e242b":"#171b20";border.width:1;border.color:"#28313a"
     Text {x:18;y:10;text:"音效";color:"#eaeef3";font.pixelSize:24;font.bold:true}
     Text {x:18;y:42;width:parent.width-130;text:entry.fxSummary();color:entry.fxReachable?"#83dfc6":"#a3acb8";font.pixelSize:15;elide:Text.ElideRight}
@@ -1201,7 +1251,36 @@ Rectangle {
     }
    }
    // ---- LMS music library / player UI ----
-   Rectangle {objectName:"LmsLibraryPage";anchors.fill:parent;visible:entry.libraryOpen;z:400000;color:"#101418"
+   Rectangle {objectName:"LmsBandwidthPage";anchors.fill:parent;z:40;visible:entry.bandwidthPageOpen;color:"#101418"
+ MouseArea {anchors.fill:parent}
+ Rectangle {x:0;y:0;width:parent.width;height:100;color:"#14191e"
+  Text {x:24;y:27;text:"带宽优化";color:"#83dfc6";font.pixelSize:30;font.bold:true}
+  Text {x:24;y:66;text:"LMS · SAMPLE RATE LIMIT";color:"#a3acb8";font.pixelSize:15;font.letterSpacing:1}
+  Rectangle {objectName:"LmsBandwidthBack";x:parent.width-106;y:40;width:82;height:56;radius:28;color:bwBackHit.pressed?"#34424f":"#222b34"
+   Text {anchors.centerIn:parent;text:"返回";color:"#eaeef3";font.pixelSize:21}
+   MouseArea {id:bwBackHit;anchors.fill:parent;onClicked:entry.bandwidthPageOpen=false}
+  }
+ }
+ Rectangle {x:24;y:128;width:parent.width-48;height:96;radius:16;color:"#171b20";border.width:1;border.color:"#28313a"
+  Text {x:18;y:14;text:"启用采样率上限";color:"#eaeef3";font.pixelSize:23;font.bold:true}
+  Text {x:18;y:50;width:parent.width-150;text:entry.bandwidthError!==""?entry.bandwidthError:"关闭时为原生 384 kHz；开启后由 LMS 服务端重采样";color:entry.bandwidthError!==""?"#f0a0a0":"#a3acb8";font.pixelSize:13;elide:Text.ElideRight}
+  Rectangle {x:parent.width-130;y:26;width:110;height:44;radius:22;color:bwToggleHit.pressed?"#34424f":(entry.bandwidthRate<384000?"#83dfc6":"#222b34");opacity:entry.bandwidthBusy?0.55:1
+   Text {anchors.centerIn:parent;text:entry.bandwidthRate<384000?"已开启":"已关闭";color:entry.bandwidthRate<384000?"#101418":"#eaeef3";font.pixelSize:17}
+   MouseArea {id:bwToggleHit;anchors.fill:parent;enabled:!entry.bandwidthBusy;onClicked:entry.bandwidthToggle()}
+  }
+ }
+ Text {x:24;y:248;width:parent.width-48;text:"上限采样率";color:"#83dfc6";font.pixelSize:16;font.letterSpacing:1}
+ Repeater {model:[44100,48000,88200,96000,176400,192000]
+  delegate: Rectangle {x:24+(index%2)*((parent.width-60)/2+12);y:282+Math.floor(index/2)*64;width:(parent.width-60)/2;height:54;radius:16
+   color:entry.bandwidthRate===modelData?"#83dfc6":(bwRateHit.pressed?"#2b3742":"#171b20");border.width:1;border.color:entry.bandwidthRate===modelData?"#83dfc6":"#28313a";opacity:entry.bandwidthBusy?0.55:1
+   Text {anchors.centerIn:parent;text:entry.bandwidthLabel(modelData);color:entry.bandwidthRate===modelData?"#101418":"#eaeef3";font.pixelSize:22;font.bold:entry.bandwidthRate===modelData}
+   MouseArea {id:bwRateHit;anchors.fill:parent;enabled:!entry.bandwidthBusy;onClicked:entry.bandwidthSet(modelData)}
+  }
+ }
+ Text {x:24;y:486;width:parent.width-48;text:"切换上限后 lms-player 会重新向 LMS 注册，当前播放可能中断；DSD 仍保持原生，不转成 PCM。";color:"#a3acb8";font.pixelSize:15;lineHeight:1.3;wrapMode:Text.Wrap}
+ Text {x:24;y:parent.height-54;width:parent.width-48;text:"LMS · SLIMPROTO";color:"#83dfc6";font.pixelSize:15;font.letterSpacing:2;horizontalAlignment:Text.AlignRight}
+}
+Rectangle {objectName:"LmsLibraryPage";anchors.fill:parent;visible:entry.libraryOpen;z:400000;color:"#101418"
     MouseArea {anchors.fill:parent}
     Rectangle {x:0;y:0;width:parent.width;height:100;color:"#14191e"
      Text {x:24;y:27;text:"音乐";color:"#83dfc6";font.pixelSize:30;font.bold:true}
