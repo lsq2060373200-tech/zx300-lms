@@ -75,7 +75,7 @@ LMS 入口 QML `qml/SonyLmsEntry.qml` 需注入到 `sony-cloud-body.js`；`sony-
 
 设备安装位置 / 当前参考哈希：
 
-- `/system/vendor/rockbox-zx300/network/lms-player`（271,396 字节，SHA-256 `ea14a692cce9d8046c48b611a6605e0a389eac68a7098d0d18f8c42333f65b44`）
+- `/system/vendor/rockbox-zx300/network/lms-player`（272,392 字节，SHA-256 `c26ee5c6c4ea46262a1d79a85c1abd29c414f2fe32c07aee0bfa1d373986d26c`）
 - `/system/vendor/rockbox-zx300/libzx300_player_bridge.so`（821,848 字节，SHA-256 `13e1b7446e6e8a8d0e46e71effabf87a31d42bbee59c34a26d63c8d31b22f0ed`；`TAKEOVER <url> format=<ext> [start=<ms>] [source=lms|cloud]`；三份 FX 档案）
 - `/system/vendor/rockbox-zx300/sony-cloud-body.js`（由 Remix `b77fae4` 宿主 + 当前 `qml/SonyLmsEntry.qml` 构建，含入口/设置页/音效/WiFi/ZeroTier 主页图标/带宽优化；本仓库不安装，632,594 字节，SHA-256 `0a2bd3de82d4e89f2aecb32eae59a3759c1e445d9a7b8e1c39f4c5b1ceba590f`）
 - `/system/vendor/rockbox-zx300/sony-cloud-entry.sh`（Remix 基础件；本仓库不安装，参考 SHA-256 `94f5ae3fe4c8dd55b7d6b5de8f8bd1fd31b6504c146cff35d728b6d17d9c6e52`）
@@ -123,3 +123,8 @@ LMS 入口 QML `qml/SonyLmsEntry.qml` 需注入到 `sony-cloud-body.js`；`sony-
 - `lms-player` 本机控制口 `127.0.0.1:18091`：`GET /max-rate`、`GET /max-rate?value=<rate>`；切换后重连并重新 HELO。
 - 设置存于 `/data/rockbox-zx300/lms-max-rate`，默认 384000。
 - 实测 DXD 352.8kHz/24bit FLAC（LMS `samplerate=352800`）与 DSD256（DSF `11289600`）均原生 TAKEOVER；当前曲库无 384kHz PCM 样本。
+
+## 息屏播放与唤醒锁（2027-01-02）
+
+- 参照网易云 `zx300_cloud_playback`，`lms-player` 在 bridge 播放且未暂停时持有 `zx300_lms_playback`：30 秒 TTL、每 10 秒续期；暂停、停止、退出释放；异常退出最多 30 秒过期。
+- 已验证播放持锁、暂停释放、恢复重持；用户确认播放中短按电源息屏 30 秒以上后正常唤醒。

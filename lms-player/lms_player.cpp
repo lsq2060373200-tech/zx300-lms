@@ -271,6 +271,56 @@ static int g_status_cache_cur = 0, g_status_cache_dur = 0;
 static int g_status_cache_cloud = 0, g_status_cache_paused = 0;
 static bool g_status_cache_valid = false;
 
+static bool bridge_status(int *cur, int *dur, int *cloud, int *paused);
+
+static bool lms_power_write(bool hold, const char *key) {
+    int fd = open(hold ? "/sys/power/wake_lock" : "/sys/power/wake_unlock",
+                  O_WRONLY | O_CLOEXEC);
+    if (fd < 0) return false;
+    ssize_t n = write(fd, key, strlen(key));
+    close(fd);
+    return n == (ssize_t)strlen(key);
+}
+
+// Match the NetEase playback lease: keep the system out of suspend while the
+// bridge is actually playing, and release it on pause/stop. The 30 second TTL
+// is intentionally short so a crashed player cannot hold the device awake.
+static bool g_playback_wake_held = false;
+static uint64_t g_playback_wake_renew = 0;
+static uint64_t g_playback_wake_expires = 0;
+static uint64_t g_playback_wake_retry = 0;
+
+static void lms_playback_lease_update(bool hold, uint64_t now) {
+    if (g_playback_wake_held && now >= g_playback_wake_expires)
+        g_playback_wake_held = false;
+    if (now < g_playback_wake_retry) return;
+    if (hold == g_playback_wake_held && (!hold || now < g_playback_wake_renew))
+        return;
+    const char *key = hold ? "zx300_lms_playback 30000000000"
+                           : "zx300_lms_playback";
+    if (!lms_power_write(hold, key)) {
+        g_playback_wake_retry = now + 500;
+        return;
+    }
+    bool changed = (hold != g_playback_wake_held);
+    g_playback_wake_held = hold;
+    g_playback_wake_renew = now + 10000;
+    g_playback_wake_expires = now + 30000;
+    g_playback_wake_retry = 0;
+    if (changed)
+        logf_("playback wake %s", hold ? "held" : "released");
+}
+
+static void lms_playback_wake_poll() {
+    static uint64_t next_check = 0;
+    uint64_t now = now_ms();
+    if (now < next_check) return;
+    next_check = now + 1000;
+    int cur = 0, dur = 0, cloud = 0, paused = 0;
+    bool hold = bridge_status(&cur, &dur, &cloud, &paused) && cloud && !paused;
+    lms_playback_lease_update(hold, now);
+}
+
 static bool bridge_status(int *cur, int *dur, int *cloud, int *paused) {
     std::lock_guard<std::mutex> lk(g_status_cache_mu);
     uint64_t now = now_ms();
@@ -1359,6 +1409,7 @@ int main(int argc, char **argv) {
     logf_("starting host=%s port=%d player=%s max_rate=%d", g_lms_host.c_str(), g_lms_port, PLAYER_NAME, g_max_sample_rate);
 
     while (!g_stop) {
+        lms_playback_wake_poll();
         if (g_lms_fd < 0) {
             int fd = connect_lms();
             if (fd < 0) {
@@ -1407,6 +1458,7 @@ int main(int argc, char **argv) {
     }
 
     close_stream(true);
+    lms_playback_lease_update(false, now_ms());
     if (g_lms_fd >= 0) close(g_lms_fd);
     set_status("stopped", "adapter stopped");
     lms_set_hold(false);
