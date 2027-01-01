@@ -4,12 +4,16 @@ set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 CXX=${CXX:-/opt/zx300-toolchain/bin/zx300-g++}
+CC=${CC:-/opt/zx300-toolchain/bin/zx300-gcc}
 OUT=${OUT:-"$ROOT/build"}
 
 mkdir -p "$OUT"
 
 echo "==> lms-player"
 "$CXX" -std=c++17 -O2 -s -pthread -o "$OUT/lms-player" "$ROOT/lms-player/lms_player.cpp"
+
+echo "==> ztctl"
+"$CC" -std=gnu11 -Os -s -o "$OUT/ztctl" "$ROOT/zerotier/ztctl.c"
 
 echo "==> bridge-ctl"
 "$CXX" -x c -O2 -s -o "$OUT/bridge-ctl" "$ROOT/bridge/zx300_bridge_ctl.c"

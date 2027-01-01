@@ -17,6 +17,7 @@ LMS（SlimProto :3483 / JSON-RPC :9000）
   ├─ QML 读取 /tmp/lms-player.status（state/battery/screen）
   ├─ QML ── bridge HTTP :18756（/lms-status、/lms-volume、/lms-* 音效）
   └─ QML ── zxdav WiFi HTTP :18084（按需连接；熄屏未播放 60s 断开）
+  └─ QML ── ztctl HTTP :18090（主页图标手动启停 ZeroTier；仅 LMS）
 ```
 
 - LMS 播放器能力声明按顺序为 `dsf,dff,wav,alc,flc,mp3`；顺序会影响 LMS 选的转码配置，`flc` 必须排在 `aif` 前。
@@ -25,6 +26,7 @@ LMS（SlimProto :3483 / JSON-RPC :9000）
 - LMS 的 `/stream.mp3` 没有 `Content-Length`，库存 PlayerService 会在结尾前约 5.4 秒停住；因此只在明确失败或格式不能原生解码时回退到它。原生 TAKEOVER 后 5 秒无进度也会自动回退。
 - 进度条 Seek：LMS 停流后以新的 `startOffset` 重启流；`lms-player` 读取 `status.time`，在 `TAKEOVER` 上带 `start=<ms>`，bridge 在第一次 `Play` 前先 `SeekTime` 到该位置，并把 STAT elapsed 换算成相对值；之后只做位置确认，只有 bridge 没有接受 `start` 时才退化为补发 `SEEK`。设备重启/断线重连续播也走同一路径。
 - 曲尾由 `lms-player` 的 `finish_track()` 依据 bridge 的 `cur/total` 判定，并向 LMS 先发 `STMd` 再发 `STMu`（`STMu` 才是正常曲尾，Song Mix 依赖它）；新曲 TAKEOVER 后先等待 bridge 不再返回上一首的 `cur==dur`，避免连跳两首。
+- 主页入口右侧（空网格位）有手动 **ZeroTier** 图标：仅用于 LMS 网络，默认关闭，不接文件共享，也不接管默认路由；细节见下方 [ZeroTier（手动，仅 LMS）](#zerotier手动仅-lms)。
 - 设置页（`qml/SonyLmsEntry.qml`）：主页提供“音效”和独立 WiFi 选择。音效页是单页滚动（DSEE HX、直接源、动态音量均衡、均衡器/10 段增益、DC 相位、黑胶），使用 LMS 独立档案 `fx-lms`，与 Walkman 主系统、网易云 `fx-cloud` 分开保存；播放 LMS 时自动切到该档案，离开恢复主系统。WiFi 页复用 File Sharing 的 `zxdav` 接口，进入按需联网；离开立即断开，熄屏且未播放 60 秒也会断开，亮屏/恢复播放自动重连。
 
 更详细的设计、格式矩阵与限制见 [docs/LMS_PLAYER.md](docs/LMS_PLAYER.md)。
@@ -38,6 +40,8 @@ bridge/playerservice_abi.hpp     Sony PlayerService ABI 头（编译 bridge 用�
 bridge/stock_effect_abi.hpp      音效 ABI 头（编译 bridge 用）
 bridge/zx300_bridge_ctl.c        bridge 协议测试 helper（可选）
 qml/SonyLmsEntry.qml             Remix LMS 入口、曲库/搜索、播放页、队列、设置与状态显示（需注入 sony-cloud-body.js）
+zerotier/ztctl.c                 ZeroTier root 手动启停控制服务（127.0.0.1:18090）
+zerotier/README.md               ZeroTier 安装、网络、手动开关与验证记录
 docs/LMS_PLAYER.md               详细设计与格式/验证说明
 scripts/build.sh                 构建脚本（adapter + bridge + bridge-ctl）
 ```
@@ -76,9 +80,19 @@ scripts/build.sh                 构建脚本（adapter + bridge + bridge-ctl）
 - 播放/暂停按下后图标立即切换：先本地乐观更新，再发 LMS 命令；命令确认前和 1200ms 保护窗口内忽略轮询回写，失败则恢复原状态。实测点击后 0.25s 截图已切换，2s 后不回弹。
 - 进度数字改为 250ms 本地平滑推进，不依赖歌词是否存在；LMS 轮询只在暂停、切歌或偏移超过 2 秒时纠偏，避免每秒回写造成数字倒退/跳变。连续帧实测 1:04→1:04→1:05→1:05。
 
+## ZeroTier（手动，仅 LMS）
+
+参考机加装可选的 ZeroTier，仅用于 LMS 网络可达性；**不改变文件共享/WebDAV，也不接管默认路由**。
+
+- 入口：Sony 主页 LMS 右侧空网格位新增 **ZeroTier** 图标。关闭时为灰色；**启动中**和**已启用**时圆环与“ZT”文字使用 `#83dfc6`，与 LMS 图标同色；启动中显示“处理中…”，启用后显示 IPv4（如 `10.211.13.22`），未授权/未取到地址时显示对应状态。
+- 手动：开机只启动 root helper `ztctl`，**不启动 `zerotier-one`**；守护进程只由主页图标启动/停止，LMS 页面打开/关闭不自动启停，也没有 watchdog 自动拉起。ZeroTier 守护进程运行期间，隧道维持/重连由 ZeroTier 自己负责。
+- 网络：ZeroTier 1.8.9；自定义 `planet`（SHA-256 `e8b69b6c356f09a0b91c98ad132b150cf4691642b03d3948bdea074c862fad9b`）；网络 `d2f9778bf02036c8`；节点 `103508e275`；`allowDefault=0`。实测默认路由仍为 `wlan0`，仅增加 `10.211.13.0/24 dev zt*`，设备地址 `10.211.13.22/24`。
+- 服务端：二进制和 helper 在 `/system/vendor/rockbox-zx300/zerotier/`；数据在 `/data/zerotier-one/`；`ztctl` 监听 `127.0.0.1:18090`，提供 `/status`、`/start`、`/stop`。helper 由 `remix-boot.sh` 启动（只启动 helper，不启动 daemon），并确保 `/dev/net/tun -> /dev/tun`。
+- 未修改 `zxdav` 或 WebDAV；文件共享仍只走原来的 WiFi 局域网路径。详细安装步骤、helper 协议与验证记录见 [zerotier/README.md](zerotier/README.md)。
+
 ## 与 ZX300 Remix 的关系
 
-**ZX300 Remix 主仓库自 2026-12-31 的 `31ea769` 起已移除 LMS 代码和入口**（`lms-player`、`SonyLmsEntry.qml`、`docs/LMS_PLAYER.md`、`sony-cloud-entry.sh` 启动块、QML 构建注入、bridge 的 `format=<ext>` 支持）。本仓库是 LMS 代码的独立归属。当前设备仍保留 LMS 安装，且 `sony-cloud-body.js` 已更新为 Remix `b77fae4` 宿主 + 本仓库当前 QML 的构建结果（SHA-256 `18da8ca80aad0a4394853e10141121f02ae772b638b14f0bc047e2877262b019`），其中包含本仓库最新设置页/音效/WiFi/曲库代码。
+**ZX300 Remix 主仓库自 2026-12-31 的 `31ea769` 起已移除 LMS 代码和入口**（`lms-player`、`SonyLmsEntry.qml`、`docs/LMS_PLAYER.md`、`sony-cloud-entry.sh` 启动块、QML 构建注入、bridge 的 `format=<ext>` 支持）。本仓库是 LMS 代码的独立归属。当前设备仍保留 LMS 安装，且 `sony-cloud-body.js` 已更新为 Remix `b77fae4` 宿主 + 本仓库当前 QML 的构建结果（627,564 字节，SHA-256 `ad044ff144a5899febf6921a5c67f026c819fe6b40829b1bab63b091c234b29a`），其中包含本仓库最新设置页/音效/WiFi/曲库代码及主页 ZeroTier 手动图标。
 
 本仓库不重新实现 Remix 基础，设备上仍需要有：
 
@@ -110,12 +124,14 @@ sh scripts/build.sh
 - `build/lms-player`
 - `build/libzx300_player_bridge.so`
 - `build/bridge-ctl`
+- `build/ztctl`
 
 参考设备上当前部署的产物（供比对；换工具链/源码后哈希可能不同）：
 
 - `lms-player`：266,032 字节，SHA-256 `ce64398caa07eb40d7e6a0ac88da9d0f5aa37222dbb2b0d24375f7de07798a70`
 - `libzx300_player_bridge.so`：821,848 字节，SHA-256 `13e1b7446e6e8a8d0e46e71effabf87a31d42bbee59c34a26d63c8d31b22f0ed`
-- `sony-cloud-body.js`：624,421 字节，SHA-256 `18da8ca80aad0a4394853e10141121f02ae772b638b14f0bc047e2877262b019`（不在本仓库；由 Remix `b77fae4` 宿主 + 本仓库 QML 构建）
+- `sony-cloud-body.js`：627,564 字节，SHA-256 `ad044ff144a5899febf6921a5c67f026c819fe6b40829b1bab63b091c234b29a`（不在本仓库；由 Remix `b77fae4` 宿主 + 本仓库 QML 构建）
+- `ztctl`：37,372 字节，SHA-256 `ecec0d968c6339c6a081c0fa7f9c3e07d1175b665ad25d2b856957b19cdac1c2`（安装到 `/system/vendor/rockbox-zx300/zerotier/ztctl`）
 
 ## 安装
 
@@ -177,7 +193,8 @@ adb reboot
 
 ## 验证记录（2026-12-31 起，LMS 9.0.3，NW-ZX300A）
 
-- 2027-01-01：退出释放实测：LMS 播放 FLAC（PCM RUNNING）时点右上返回，LMS mode→stop，lms-player 回到 connected，PCM 全部 closed；随后点击网易云正常打开。当前 QML body 624,421 B，SHA-256 `18da8ca80aad0a4394853e10141121f02ae772b638b14f0bc047e2877262b019`。
+- 2027-01-01：退出释放实测：LMS 播放 FLAC（PCM RUNNING）时点右上返回，LMS mode→stop，lms-player 回到 connected，PCM 全部 closed；随后点击网易云正常打开。当时 QML body 624,421 B，SHA-256 `18da8ca80aad0a4394853e10141121f02ae772b638b14f0bc047e2877262b019`。
+- 2027-01-01：ZeroTier（仅 LMS）实测：重启后 helper 在、daemon 关闭；主页点击启动 → 网络 `d2f9778bf02036c8` 获得 `10.211.13.22/24`，自定义 planet 根在线；仅 `wlan0` 默认路由，无 0.0.0.0/0；点击关闭后 daemon 退出；启动中与启用图标均为 `#83dfc6`。未改动 WebDAV/文件共享。
 - 2027-01-01：封面分档实测：曲库随机/最近专辑、播放列表和迷你栏封面正常显示；缩略图共用 132/68 档缓存，播放页 400 不缓存。
 - 2027-01-01：`STMd`+`STMu` 新曲接管 guard 修复连跳两首；普通切歌仅进一首，11 项队尾 Song Mix 占位仍自动展开为 10 首。
 - 2027-01-01：电池/屏幕由 lms-player 状态文件提供；熄屏暂停 65s WiFi 断开、亮屏 15s 内重连；熄屏播放 68s 保持连接。

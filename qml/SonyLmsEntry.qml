@@ -18,6 +18,12 @@ Rectangle {
  property string statusLabel:entry.statusState==="playing"?"正在播放":entry.statusState==="paused"?"已暂停":entry.statusState==="connected"?"LMS 已连接":entry.statusState==="stopped"?"已停止":"等待 LMS 连接"
  property string wifiText:""
  property var page:null
+ property bool ztRunning:false
+ property bool ztBusy:false
+ property bool ztOnline:false
+ property string ztNetStatus:""
+ property string ztIp:""
+ property string ztError:""
 
  property bool pendingPlayer:false
  property bool albumOpen:false
@@ -172,6 +178,7 @@ Rectangle {
  width:libraryPager?libraryPager.cellWidth:240;height:libraryPager?libraryPager.cellHeight:100;z:91
  color:hit.pressed?"#202020":"transparent"
  visible:!pageOpen&&homeItem!==null&&librarySlot>=0&&homeItem.visible&&libraryPager&&!libraryPager.iconAnimation&&nativeApp&&!nativeApp.visible
+ onVisibleChanged:if(visible)entry.ztRefresh()
  function placeInLibrary(home){
   var queue=[home],grid=null,pager=null;
   for(var n=0;n<queue.length&&n<250;n++){
@@ -207,6 +214,32 @@ Rectangle {
    }
   }catch(e){}
   homeItem=null;librarySlot=-1;
+ }
+ function ztApply(text){
+  var lines=String(text||"").split("\n"),o={};
+  for(var i=0;i<lines.length;i++){var p=lines[i].indexOf("=");if(p>0)o[lines[i].substring(0,p)]=lines[i].substring(p+1);}
+  entry.ztRunning=o.running==="1";entry.ztOnline=o.online==="1";entry.ztNetStatus=o.status||"";
+  entry.ztIp=(o.ip&&o.ip!=="-")?o.ip:"";entry.ztError=o.error||"";
+ }
+ function ztRefresh(){
+  if(entry.ztBusy)return;
+  var xhr=new XMLHttpRequest();
+  xhr.onreadystatechange=function(){
+   if(xhr.readyState!==4)return;
+   if(xhr.status===200)entry.ztApply(xhr.responseText);else entry.ztError="控制服务不可用";
+  };
+  xhr.open("GET","http://127.0.0.1:18090/status",true);xhr.send();
+ }
+ function ztToggle(){
+  if(entry.ztBusy)return;
+  var want=!entry.ztRunning;entry.ztBusy=true;entry.ztError="";
+  var xhr=new XMLHttpRequest();
+  xhr.onreadystatechange=function(){
+   if(xhr.readyState!==4)return;
+   entry.ztBusy=false;
+   if(xhr.status===200){entry.ztApply(xhr.responseText);if(want)ztRefreshDelay.restart();}else entry.ztError="控制服务不可用";
+  };
+  xhr.open("GET","http://127.0.0.1:18090"+(want?"/start":"/stop"),true);xhr.send();
  }
  function readKey(){
   var xhr=new XMLHttpRequest(),epoch=requestEpoch;
@@ -877,6 +910,7 @@ Rectangle {
   if(entry.page){entry.page.destroy();entry.page=null;}
  }
  function uninstall(){entry.closePage();}
+ Component.onCompleted:entry.ztRefresh()
  Component.onDestruction:uninstall()
  Timer {interval:1500;repeat:true;running:!entry.homeItem||(entry.homeItem.visible&&entry.nativeApp&&!entry.nativeApp.visible);onTriggered:entry.refresh()}
  Timer {id:screenTimer;interval:1000;repeat:true;running:entry.pageOpen;triggeredOnStart:true;onTriggered:entry.readStatus()}
@@ -887,6 +921,7 @@ Rectangle {
  Timer {interval:700;repeat:true;running:entry.wifiPageOpen&&entry.wifiConnectBusy&&entry.wifiConnectWaiting&&entry.screenOn;onTriggered:entry.pollWifiConnect()}
  Timer {id:lyricTicker;interval:250;repeat:true;running:entry.playerOpen&&entry.lmsMode==="play"&&entry.lmsDuration>0&&!entry.seekDragging&&entry.screenOn;onTriggered:{if(entry.lmsTime<entry.lmsDuration)entry.lmsTime=Math.min(entry.lmsDuration,entry.lmsTime+0.25);entry.updateLyricsIndex();}}
  Timer {id:volumeSendTimer;interval:120;repeat:false;onTriggered:entry.sendVolume()}
+ Timer {id:ztRefreshDelay;interval:2500;repeat:false;onTriggered:entry.ztRefresh()}
  Timer {id:playerOpenTimer;interval:300;repeat:false;onTriggered:{if(entry.pendingPlayer){entry.pendingPlayer=false;entry.libraryOpen=false;entry.playerOpen=true;entry.queueOpen=false;if(!entry.albumOpen)entry.allOpen=false;entry.pollUiStatus();}}}
  Timer {interval:2500;repeat:true;running:entry.pageOpen&&entry.libraryOpen&&entry.randomAlbums.length===0&&entry.screenOn;onTriggered:{if(entry.wifiUp&&!entry.libraryLoading)entry.fetchLibrary();}}
  Item {x:12;y:(entry.height-height)/2;width:64;height:64;scale:Math.min(1,Math.max(0,(entry.height-4)/64))
@@ -894,6 +929,16 @@ Rectangle {
   Text {anchors.centerIn:parent;text:"LMS";color:"#83dfc6";font.pixelSize:20;font.bold:true;font.letterSpacing:1}
  }
  Text {x:84;width:Math.max(0,entry.width-96);anchors.verticalCenter:parent.verticalCenter;text:"LMS";color:"#eeeeee";font.pixelSize:24;elide:Text.ElideRight}
+ Item {id:ztHome;parent:entry.scrollingPager?entry.scrollingPager.contentItem:null;width:entry.width;height:entry.height;x:entry.x+entry.width;y:entry.y;z:99
+  visible:entry.visible&&entry.libraryPager&&entry.librarySlot>=0&&entry.libraryPager.columnCount>1&&(entry.librarySlot%entry.libraryPager.columnCount)+1<entry.libraryPager.columnCount&&Math.floor((entry.librarySlot+1)/entry.libraryPager.iconCountPerPage)===Math.floor(entry.librarySlot/entry.libraryPager.iconCountPerPage)
+  Rectangle {x:12;y:(parent.height-64)/2;width:64;height:64;radius:32;color:"#000000";border.width:2;antialiasing:true
+   border.color:(entry.ztRunning||entry.ztBusy)?"#83dfc6":"#8b96a3"
+   Text {anchors.centerIn:parent;text:entry.ztBusy?"…":"ZT";color:(entry.ztRunning||entry.ztBusy)?"#83dfc6":"#8b96a3";font.pixelSize:20;font.bold:true}
+  }
+  Text {x:84;y:19;width:Math.max(0,parent.width-96);text:"ZeroTier";color:(entry.ztRunning||entry.ztBusy)?"#eeeeee":"#9aa5b1";font.pixelSize:23;elide:Text.ElideRight}
+  Text {x:84;y:52;width:Math.max(0,parent.width-96);text:entry.ztBusy?"处理中…":(entry.ztRunning?(entry.ztIp?entry.ztIp:(entry.ztNetStatus==="REQUESTING_CONFIGURATION"?"获取配置中":(entry.ztNetStatus==="ACCESS_DENIED"?"等待授权":(entry.ztOnline?"已连接":"已开启")))):(entry.ztError?"控制服务不可用":"已关闭"));color:(entry.ztRunning||entry.ztBusy)?"#83dfc6":"#a3acb8";font.pixelSize:13;elide:Text.ElideRight}
+  MouseArea {anchors.fill:parent;enabled:!entry.ztBusy;onClicked:entry.ztToggle()}
+ }
  MouseArea {id:hit;objectName:"SonyLmsHit";anchors.fill:parent;enabled:!entry.pageOpen;onClicked:entry.openPage()}
  function paintGlyph(canvas){
   if(!canvas||!canvas.available||!canvas.visible||!entry.pageOpen)return;
