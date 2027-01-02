@@ -89,11 +89,11 @@ scripts/build.sh                 构建脚本（adapter + bridge + bridge-ctl）
 - 设置保存在 `/data/rockbox-zx300/lms-max-rate`；删除文件或设为 `384000` 即恢复原生上限。
 - 实测：352.8kHz DXD FLAC（track 27231，LMS `samplerate=352800`、`samplesize=24`）走原生 `format=flac` TAKEOVER；DSD256（track 28933，DSF 头采样率 `11289600`）走原生 `format=dsf` TAKEOVER。当前曲库没有 384kHz PCM 样本，因此 384kHz 上限通过 HELO 与 352.8kHz 曲目间接验证。
 
-## 息屏播放与唤醒锁（2027-01-02）
+## 息屏换曲与 AutoSleep（2027-01-02 更正）
 
-- 问题：LMS 播放中息屏后设备无法唤醒；网易云此前通过播放唤醒锁保活。LMS 的 `lms-player` 原先没有对应保活，设备可能在息屏播放时进入待机/异常重启。
-- 修复：`lms-player` 在 bridge 处于播放且未暂停时维护内核唤醒锁 `zx300_lms_playback`，30 秒 TTL、每 10 秒续期；暂停、停止、退出时立即释放；进程异常退出时最多 30 秒自动过期。
-- 验证：播放时 `/sys/power/wake_lock` 出现 `zx300_lms_playback`；暂停后释放，恢复播放重新持有；用户实测播放中短按电源息屏 30 秒以上后可正常唤醒。
+- 此前“播放中息屏后停止/无法唤醒”曾被误归因于 LMS 缺少播放唤醒锁；`lms-player` 的 `zx300_lms_playback` 相关代码已全部撤回。
+- 实际原因：Remix QML probe 的 `power-sync` 只在播放状态变化时通知 Sony PlayState；第一首结束自动切歌时底层 PlayerService 重建，通知未重申，AutoSleepTimer 约 10 秒后关闭播放器并卡住唤醒。
+- 修复在 Remix probe：云播放中每 2 秒重申一次 PlayState。用户确认两首连播、播放中息屏和电源键唤醒均正常。
 
 ## 播放列表封面（2027-01-02）
 
@@ -149,7 +149,7 @@ sh scripts/build.sh
 
 参考设备上当前部署的产物（供比对；换工具链/源码后哈希可能不同）：
 
-- `lms-player`：272,392 字节，SHA-256 `c26ee5c6c4ea46262a1d79a85c1abd29c414f2fe32c07aee0bfa1d373986d26c`
+- `lms-player`：271,396 字节，SHA-256 `ea14a692cce9d8046c48b611a6605e0a389eac68a7098d0d18f8c42333f65b44`
 - `libzx300_player_bridge.so`：821,848 字节，SHA-256 `13e1b7446e6e8a8d0e46e71effabf87a31d42bbee59c34a26d63c8d31b22f0ed`
 - `sony-cloud-body.js`：634,024 字节，SHA-256 `19956f37504e410fa75b6778e1323050566ea330376d330377b5fabe3b8f6a16`（不在本仓库；由 Remix `b77fae4` 宿主 + 本仓库 QML 构建）
 - `ztctl`：37,140 字节，SHA-256 `fee5b6d9bfc8ebdbe4dfcf66cf0bee546699f5990ff92f882ed6b457f7218815`（安装到 `/system/vendor/rockbox-zx300/zerotier/ztctl`）
@@ -217,7 +217,7 @@ adb reboot
 - 2027-01-01：退出释放实测：LMS 播放 FLAC（PCM RUNNING）时点右上返回，LMS mode→stop，lms-player 回到 connected，PCM 全部 closed；随后点击网易云正常打开。当时 QML body 624,421 B，SHA-256 `18da8ca80aad0a4394853e10141121f02ae772b638b14f0bc047e2877262b019`。
 - 2027-01-01：ZeroTier（仅 LMS）实测：重启后 helper 在、daemon 关闭；主页点击启动 → 网络 `d2f9778bf02036c8` 获得 `10.211.13.22/24`，自定义 planet 根在线；仅 `wlan0` 默认路由，无 0.0.0.0/0；点击关闭后 daemon 退出；启动中与启用图标均为 `#83dfc6`。未改动 WebDAV/文件共享。
 - 2027-01-02：播放列表封面修复（首屏一次性请求改为串行队列、缓存、重试）；用户确认不进入“全部”时首屏封面正常。
-- 2027-01-02：修复 LMS 息屏后无法唤醒：增加 `zx300_lms_playback` 播放唤醒锁（30 秒 TTL、10 秒续期），暂停/停止释放。验证播放时持锁、暂停释放、恢复重持，用户确认播放中息屏 30 秒以上可正常唤醒。
+- 2027-01-02：更正息屏归因：实际为 Remix QML probe 的 `power-sync` 在自动换曲后未重申 PlayState，AutoSleepTimer 关闭播放器并卡住唤醒；已在 probe 中修复，LMS 播放唤醒锁已移除。用户确认两首连播、播放中息屏和电源键唤醒正常。
 - 2027-01-01：原生采样率/带宽优化实测：HELO `MaxSampleRate=384000`；带宽优化页 44.1k 与关闭（384k）切换均触发 lms-player 重连并重新 HELO。352.8k DXD 和 DSD256 均原生播放（`format=flac`/`format=dsf`）；DSD256 曲目 28933 的 DSF 头采样率为 11289600。曲库无 384k PCM 样本。
 - 2027-01-01：清理审计：QML 180 个 property、129 个 function 全部有引用；移除 28 个未引用 id；清理 `ztctl` 未用头文件与 HTTP 响应的多余拷贝。回归确认主页图标启停、LMS 页面打开和返回正常；当时 body 627,146 B，helper 37,140 B。
 - 2027-01-01：封面分档实测：曲库随机/最近专辑、播放列表和迷你栏封面正常显示；缩略图共用 132/68 档缓存，播放页 400 不缓存。

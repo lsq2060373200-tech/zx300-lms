@@ -75,7 +75,7 @@ LMS 入口 QML `qml/SonyLmsEntry.qml` 需注入到 `sony-cloud-body.js`；`sony-
 
 设备安装位置 / 当前参考哈希：
 
-- `/system/vendor/rockbox-zx300/network/lms-player`（272,392 字节，SHA-256 `c26ee5c6c4ea46262a1d79a85c1abd29c414f2fe32c07aee0bfa1d373986d26c`）
+- `/system/vendor/rockbox-zx300/network/lms-player`（271,396 字节，SHA-256 `ea14a692cce9d8046c48b611a6605e0a389eac68a7098d0d18f8c42333f65b44`）
 - `/system/vendor/rockbox-zx300/libzx300_player_bridge.so`（821,848 字节，SHA-256 `13e1b7446e6e8a8d0e46e71effabf87a31d42bbee59c34a26d63c8d31b22f0ed`；`TAKEOVER <url> format=<ext> [start=<ms>] [source=lms|cloud]`；三份 FX 档案）
 - `/system/vendor/rockbox-zx300/sony-cloud-body.js`（由 Remix `b77fae4` 宿主 + 当前 `qml/SonyLmsEntry.qml` 构建，含入口/设置页/音效/WiFi/ZeroTier 主页图标/带宽优化；本仓库不安装，634,024 字节，SHA-256 `19956f37504e410fa75b6778e1323050566ea330376d330377b5fabe3b8f6a16`）
 - `/system/vendor/rockbox-zx300/sony-cloud-entry.sh`（Remix 基础件；本仓库不安装，参考 SHA-256 `94f5ae3fe4c8dd55b7d6b5de8f8bd1fd31b6504c146cff35d728b6d17d9c6e52`）
@@ -124,10 +124,11 @@ LMS 入口 QML `qml/SonyLmsEntry.qml` 需注入到 `sony-cloud-body.js`；`sony-
 - 设置存于 `/data/rockbox-zx300/lms-max-rate`，默认 384000。
 - 实测 DXD 352.8kHz/24bit FLAC（LMS `samplerate=352800`）与 DSD256（DSF `11289600`）均原生 TAKEOVER；当前曲库无 384kHz PCM 样本。
 
-## 息屏播放与唤醒锁（2027-01-02）
+## 息屏换曲与 AutoSleep（2027-01-02 更正）
 
-- 参照网易云 `zx300_cloud_playback`，`lms-player` 在 bridge 播放且未暂停时持有 `zx300_lms_playback`：30 秒 TTL、每 10 秒续期；暂停、停止、退出释放；异常退出最多 30 秒过期。
-- 已验证播放持锁、暂停释放、恢复重持；用户确认播放中短按电源息屏 30 秒以上后正常唤醒。
+- 此前“播放中息屏后停止/无法唤醒”曾被误归因于 LMS 缺少播放唤醒锁；`lms-player` 的 `zx300_lms_playback` 相关代码已全部撤回。
+- 实际原因：Remix QML probe 的 `power-sync` 只在播放状态变化时通知 Sony PlayState；第一首结束自动切歌时底层 PlayerService 重建，通知未重申，AutoSleepTimer 约 10 秒后关闭播放器并卡住唤醒。
+- 修复在 Remix probe：云播放中每 2 秒重申一次 PlayState。用户确认两首连播、播放中息屏和电源键唤醒均正常。
 
 ## 播放列表封面（2027-01-02）
 
