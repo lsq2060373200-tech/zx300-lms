@@ -417,8 +417,8 @@ extern "C" int bridge_suspend(void *) __asm__("_ZN3pst8services13playerservice14
 extern "C" int bridge_suspend(void *self) {
     if (!g_real_suspend) g_real_suspend = reinterpret_cast<SuspendFn>(dlsym(
         RTLD_NEXT, "_ZN3pst8services13playerservice14PlayController7SuspendEv"));
-    if (g_cloud.load() && !g_bridge_call) {
-        logline("BLOCK stock Suspend while cloud active -> failure");
+    if (g_cloud.load() && !g_bridge_call && !g_cloud_paused.load()) {
+        logline("BLOCK stock Suspend while cloud playing -> failure");
         return 1;
     }
     int rc = g_real_suspend ? g_real_suspend(self) : -1;
@@ -430,8 +430,8 @@ extern "C" int bridge_resume(void *) __asm__("_ZN3pst8services13playerservice14P
 extern "C" int bridge_resume(void *self) {
     if (!g_real_resume) g_real_resume = reinterpret_cast<SuspendFn>(dlsym(
         RTLD_NEXT, "_ZN3pst8services13playerservice14PlayController6ResumeEv"));
-    if (g_cloud.load() && !g_bridge_call) {
-        logline("BLOCK stock Resume while cloud active -> failure");
+    if (g_cloud.load() && !g_bridge_call && !g_cloud_paused.load()) {
+        logline("BLOCK stock Resume while cloud playing -> failure");
         return 1;
     }
     int rc = g_real_resume ? g_real_resume(self) : -1;
